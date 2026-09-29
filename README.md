@@ -1,23 +1,23 @@
-# Realty Agent: chatbot inmobiliario con Google ADK
+# Realty Agent: real estate chatbot with Google ADK
 
-Chatbot de atención al cliente para una inmobiliaria, construido con **[Google Agent Development Kit (ADK)](https://google.github.io/adk-docs/)** y conectado a una base de datos mediante **MCP**.
+Customer-support chatbot for a real estate agency, built with **[Google Agent Development Kit (ADK)](https://google.github.io/adk-docs/)** and connected to a database through **MCP**.
 
-> Proyecto educativo. El objetivo es aprender ADK: agentes, tools, MCP, estado de sesión, callbacks y evaluación.
+> Educational project. The goal is to learn ADK: agents, tools, MCP, session state, callbacks and evaluation.
 
-## Qué hace
+## What it does
 
-- 🏠 **Consultar propiedades disponibles**: filtros por tipo, zona, precio, ambientes o cochera, y también preguntas libres.
-- ℹ️ **Informar sobre la inmobiliaria**: horarios, dirección, servicios y preguntas frecuentes.
-- 👤 **Registrar al usuario y consultar sus datos**: el lead se identifica por email.
-- 📅 **Agendar una visita** a una propiedad. **Solo si el usuario está registrado.**
+- 🏠 **Browse available properties**: filters by type, area, price, rooms or garage, plus free-form questions.
+- ℹ️ **Answer questions about the agency**: hours, address, services and FAQs.
+- 👤 **Register the user and look up their data**: leads are identified by email.
+- 📅 **Book a visit** to a property. **Only if the user is registered.**
 
-## Arquitectura
+## Architecture
 
 ```mermaid
 flowchart LR
-    U[Usuario] --> W[adk web]
+    U[User] --> W[adk web]
     W --> A[realty_agent<br/>LlmAgent]
-    A <--> LLM[LLM vía Fuel iX<br/>conector propio FuelIXLlm]
+    A <--> LLM[LLM via Fuel iX<br/>custom FuelIXLlm connector]
     A --> T[get_agency_info]
     T --> KB[(knowledge_base/<br/>agency_info.txt)]
     A --> CB{{Callbacks<br/>guardrails + state}}
@@ -25,11 +25,11 @@ flowchart LR
     MCP --> DB[(SQLite<br/>realty.db)]
 ```
 
-- El **agente** decide qué tool usar. El LLM se consume vía Fuel iX con `FuelIXLlm`, un conector propio (`realty_agent/fuelix_llm.py`, hereda de `BaseLlm`) que llama directo a `/v1/chat/completions`.
-- El **servidor MCP** es el único punto de acceso a la base de datos.
-- Los **callbacks** controlan las reglas de negocio antes y después de cada tool.
+- The **agent** decides which tool to use. The LLM is consumed through Fuel iX with `FuelIXLlm`, a custom connector (`realty_agent/fuelix_llm.py`, inherits from `BaseLlm`) that calls `/v1/chat/completions` directly.
+- The **MCP server** is the only access point to the database.
+- **Callbacks** enforce business rules before and after each tool call.
 
-## Modelo de datos
+## Data model
 
 ```mermaid
 erDiagram
@@ -68,46 +68,47 @@ erDiagram
 
 ## Tools
 
-| Tool | Tipo | Acceso |
+| Tool | Type | Access |
 |---|---|---|
-| `get_agency_info()` | Function tool local | lectura |
-| `search_properties(...)`, `get_property(id)` | MCP | lectura |
-| `describe_properties_schema()`, `run_select(query)` | MCP (text-to-SQL) | solo lectura, solo `properties` |
-| `register_lead(...)`, `get_lead(email)` | MCP | escritura / lectura |
-| `book_visit(property_id, visit_datetime)` | MCP | escritura |
+| `get_agency_info()` | Local function tool | read |
+| `search_properties(...)`, `get_property(id)` | MCP | read |
+| `describe_properties_schema()`, `run_select(query)` | MCP (text-to-SQL) | read-only, `properties` only |
+| `register_lead(...)`, `get_lead(email)` | MCP | write / read |
+| `book_visit(property_id, visit_datetime)` | MCP | write |
 
-## Reglas de negocio
+## Business rules
 
-1. **Sin registro no hay visita.** `book_visit` se bloquea si no hay un `lead_id` en el estado de la sesión. El `lead_id` lo inyecta el callback, nunca lo inventa el LLM.
-2. **Visitas válidas**: la propiedad tiene que estar `available`, la fecha tiene que ser futura y en horario laboral, y no puede haber dos visitas a la misma propiedad en el mismo horario.
-3. **Text-to-SQL seguro**: solo se permite un `SELECT` sobre `properties`. Los datos de `leads` y `bookings` no se consultan libremente.
+1. **No registration, no visit.** `book_visit` is blocked unless there's a `lead_id` in the session state. `lead_id` is injected by a callback; the LLM never makes it up.
+2. **Valid visits**: the property must be `available`, the date must be in the future and within business hours, and no two visits can be booked for the same property at the same time.
+3. **Safe text-to-SQL**: only a single `SELECT` on `properties` is allowed. `leads` and `bookings` data can't be queried freely.
 
 ## Stack
 
 Python 3.11+ · `venv` + `pip` · `google-adk` · `mcp` (FastMCP) · `httpx` → Fuel iX · SQLite
 
-## Estructura
+## Structure
 
 ```
-├── realty_agent/      # agente ADK: agent.py, tools.py, callbacks.py, .env
-├── mcp_server/        # servidor MCP (server.py)
+├── realty_agent/      # ADK agent: agent.py, tools.py, callbacks.py, fuelix_llm.py
+├── mcp_server/        # MCP server (server.py)
 ├── data/              # schema.sql, seed.py, realty.db
 ├── knowledge_base/    # agency_info.txt
-└── evals/             # casos de evaluación (adk eval)
+├── evals/             # evaluation cases (adk eval)
+└── .env               # FUELIX_API_KEY, FUELIX_BASE_URL, FUELIX_MODEL
 ```
 
 ## Quickstart
 
 ```bash
-python3.12 -m venv .venv && source .venv/bin/activate  # crear y activar el entorno
-pip install -r requirements.txt                        # instalar dependencias
-# crear .env en la raíz con FUELIX_API_KEY, FUELIX_BASE_URL y FUELIX_MODEL
-python data/seed.py                                     # crear y poblar realty.db
-adk web                                                 # abrir http://localhost:8000
+python3.12 -m venv .venv && source .venv/bin/activate  # create and activate the environment
+pip install -r requirements.txt                        # install dependencies
+# create .env at the project root with FUELIX_API_KEY, FUELIX_BASE_URL and FUELIX_MODEL
+python data/seed.py                                     # create and seed realty.db
+adk web                                                 # open http://localhost:8000
 ```
 
-Para evaluar: `adk eval realty_agent evals/realty.evalset.json`
+To evaluate: `adk eval realty_agent evals/realty.evalset.json`
 
 ## Roadmap
 
-El paso a paso está en [ROADMAP.md](ROADMAP.md).
+The step-by-step plan is in [ROADMAP.md](ROADMAP.md).

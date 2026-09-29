@@ -1,105 +1,105 @@
 # Roadmap: Realty Agent
 
-Cada fase tiene: **objetivo → conceptos → steps → checkpoint ✅**. Claude implementa cada step y Marcos lo aprueba antes de seguir.
-El modelo de datos, las tools y las reglas de negocio están en el [README](README.md).
+Each phase has: **goal → concepts → steps → checkpoint ✅**. Claude implements each step and Marcos approves it before moving on.
+The data model, tools and business rules are in the [README](README.md).
 
-**Fase actual: 2**
+**Current phase: 2**
 
 ---
 
-## Fase 0: Entorno
-- **Objetivo**: tener Python 3.11+, ADK instalado y la key de Fuel iX validada.
-- **Conceptos**: entornos virtuales, `pip`, variables de entorno.
+## Phase 0: Environment
+- **Goal**: have Python 3.11+, ADK installed and the Fuel iX key validated.
+- **Concepts**: virtual environments, `pip`, environment variables.
 - **Steps**:
-  - [x] Crear el entorno virtual con `python3.12 -m venv .venv` y activarlo.
-  - [x] Instalar `google-adk` y `mcp` con `pip`, y generar `requirements.txt` (`pip freeze > requirements.txt`).
-  - [x] Buscar en el portal de Fuel iX la **base URL** (`https://api.fuelix.ai/v1`) y los **modelos** disponibles (elegido: `gpt-4o-mini`).
-  - [x] Probar la key con `curl` contra `<base_url>/models`.
-- ✅ `adk --version` funciona y el `curl` devuelve 200.
+  - [x] Create the virtual environment with `python3.12 -m venv .venv` and activate it.
+  - [x] Install `google-adk` and `mcp` with `pip`, and generate `requirements.txt` (`pip freeze > requirements.txt`).
+  - [x] Find the **base URL** (`https://api.fuelix.ai/v1`) and the available **models** in the Fuel iX portal (chosen: `gpt-4o-mini`).
+  - [x] Test the key with `curl` against `<base_url>/models`.
+- ✅ `adk --version` works and the `curl` returns 200.
 
-## Fase 1: Hola agente
-- **Objetivo**: tener un agente mínimo que responda en la UI de ADK.
-- **Conceptos**: `LlmAgent`, `instruction`, `root_agent`, cómo `adk web` descubre los agentes, `BaseLlm` (la clase que hay que heredar para conectar un modelo que no es Gemini), Session/Runner.
+## Phase 1: Hello agent
+- **Goal**: have a minimal agent that replies in the ADK UI.
+- **Concepts**: `LlmAgent`, `instruction`, `root_agent`, how `adk web` discovers agents, `BaseLlm` (the class you inherit from to connect a non-Gemini model), Session/Runner.
 - **Steps**:
-  - [x] Crear `.env` en la raíz con `FUELIX_API_KEY`, `FUELIX_BASE_URL` y `FUELIX_MODEL`.
-  - [x] Definir `root_agent` en `agent.py` usando `FuelIXLlm` (`realty_agent/fuelix_llm.py`), un conector propio que hereda de `BaseLlm` y le pega directo a `/v1/chat/completions` de Fuel iX con `httpx` (alcance: texto simple, sin tool calling ni streaming).
-  - [x] Correr `adk web` desde la raíz y también `adk run realty_agent`.
-- ✅ El agente saluda en `http://localhost:8000`.
-- 🤔 ¿Por qué `adk web` se corre desde la carpeta *padre* del agente?
+  - [x] Create `.env` at the root with `FUELIX_API_KEY`, `FUELIX_BASE_URL` and `FUELIX_MODEL`.
+  - [x] Define `root_agent` in `agent.py` using `FuelIXLlm` (`realty_agent/fuelix_llm.py`), a custom connector that inherits from `BaseLlm` and calls Fuel iX's `/v1/chat/completions` directly with `httpx` (scope: plain text, no tool calling or streaming).
+  - [x] Run `adk web` from the root, and also `adk run realty_agent`.
+- ✅ The agent greets you at `http://localhost:8000`.
+- 🤔 Why is `adk web` run from the agent's *parent* folder?
 
-## Fase 2: Tool local `get_agency_info`
-- **Objetivo**: que el LLM decida por su cuenta cuándo llamar a una función Python.
-- **Conceptos**: function calling; la firma, los type hints y el docstring forman el schema de la tool; retornar un `dict` con `status`.
+## Phase 2: Local tool `get_agency_info`
+- **Goal**: let the LLM decide on its own when to call a Python function.
+- **Concepts**: function calling; the signature, type hints and docstring form the tool's schema; returning a `dict` with `status`.
 - **Steps**:
-  - [x] Escribir `knowledge_base/agency_info.txt` con nombre, dirección, horarios, contacto, servicios y FAQ.
-  - [x] Implementar `get_agency_info()` en `tools.py` y registrarla en el agente (incluye agregar tool calling a `FuelIXLlm`).
-  - [ ] Mirar en `adk web` la pestaña de eventos: el `function_call` y el `function_response`.
-- ✅ "¿A qué hora abren?" dispara la tool y la respuesta sale del `.txt`.
-- 🤔 ¿Qué pasa si el usuario pregunta algo que no está en el archivo?
+  - [x] Write `knowledge_base/agency_info.txt` with name, address, hours, contact, services and FAQ.
+  - [x] Implement `get_agency_info()` in `tools.py` and register it on the agent (includes adding tool calling to `FuelIXLlm`).
+  - [ ] Check the events tab in `adk web`: the `function_call` and the `function_response`.
+- ✅ "What time do you open?" triggers the tool and the reply comes from the `.txt` file.
+- 🤔 What happens if the user asks something that isn't in the file?
 
-## Fase 3: Base de datos
-- **Objetivo**: tener una SQLite con las 3 tablas y datos de ejemplo.
-- **Conceptos**: PK/FK, `PRAGMA foreign_keys = ON`, `CHECK` como reemplazo de ENUM, `UNIQUE`, fechas en ISO 8601.
+## Phase 3: Database
+- **Goal**: have a SQLite database with the 3 tables and sample data.
+- **Concepts**: PK/FK, `PRAGMA foreign_keys = ON`, `CHECK` as an ENUM replacement, `UNIQUE`, dates in ISO 8601.
 - **Steps**:
-  - [ ] Escribir `data/schema.sql` con `properties`, `leads` y `bookings`.
-  - [ ] Escribir `data/seed.py` para crear `data/realty.db` con unas 20–30 propiedades variadas (tipos, zonas, estados) y algunos leads y bookings.
-- ✅ Con `sqlite3 data/realty.db` podés listar las propiedades `available` en una zona.
-- 🤔 ¿Qué pasa si insertás un booking con un `lead_id` que no existe? ¿Y si no activás `foreign_keys`?
+  - [ ] Write `data/schema.sql` with `properties`, `leads` and `bookings`.
+  - [ ] Write `data/seed.py` to create `data/realty.db` with about 20–30 varied properties (types, areas, statuses) and a few leads and bookings.
+- ✅ With `sqlite3 data/realty.db` you can list the `available` properties in an area.
+- 🤔 What happens if you insert a booking with a `lead_id` that doesn't exist? What if you don't enable `foreign_keys`?
 
-## Fase 4: Servidor MCP (lectura)
-- **Objetivo**: exponer la base como tools MCP, independiente de ADK.
-- **Conceptos**: qué es MCP (cliente/servidor, tools), transporte stdio, `FastMCP` y `@mcp.tool()`.
+## Phase 4: MCP server (read-only)
+- **Goal**: expose the database as MCP tools, independent of ADK.
+- **Concepts**: what MCP is (client/server, tools), stdio transport, `FastMCP` and `@mcp.tool()`.
 - **Steps**:
-  - [ ] Crear `mcp_server/server.py` con `search_properties(...)` (filtros opcionales) y `get_property(property_id)`.
-  - [ ] Probarlo con `npx @modelcontextprotocol/inspector python mcp_server/server.py`.
-- ✅ El Inspector lista las tools y devuelve propiedades.
-- 🤔 ¿Por qué un servidor MCP por stdio no puede usar `print()` para loguear?
+  - [ ] Create `mcp_server/server.py` with `search_properties(...)` (optional filters) and `get_property(property_id)`.
+  - [ ] Test it with `npx @modelcontextprotocol/inspector python mcp_server/server.py`.
+- ✅ The Inspector lists the tools and returns properties.
+- 🤔 Why can't a stdio MCP server use `print()` for logging?
 
-## Fase 5: Conectar MCP al agente
-- **Objetivo**: que el agente use las tools MCP.
-- **Conceptos**: `MCPToolset`, `StdioConnectionParams`, `tool_filter`, el ciclo de vida del subproceso.
+## Phase 5: Connect MCP to the agent
+- **Goal**: have the agent use the MCP tools.
+- **Concepts**: `MCPToolset`, `StdioConnectionParams`, `tool_filter`, the subprocess lifecycle.
 - **Steps**:
-  - [ ] Agregar al agente un `MCPToolset` que lance `server.py` (con ruta absoluta).
-  - [ ] Ajustar el `instruction` para que muestre las propiedades de forma clara.
-- ✅ "¿Qué casas con cochera hay en Palermo?" usa `search_properties`.
+  - [ ] Add an `MCPToolset` to the agent that launches `server.py` (with an absolute path).
+  - [ ] Adjust the `instruction` so it presents properties clearly.
+- ✅ "What houses with a garage are there in Palermo?" uses `search_properties`.
 
-## Fase 6: Leads y estado de sesión
-- **Objetivo**: registrar e identificar al usuario.
-- **Conceptos**: `session.state`, `tool_context.state`, `after_tool_callback`, placeholders `{lead_id?}` en el `instruction`.
+## Phase 6: Leads and session state
+- **Goal**: register and identify the user.
+- **Concepts**: `session.state`, `tool_context.state`, `after_tool_callback`, `{lead_id?}` placeholders in the `instruction`.
 - **Steps**:
-  - [ ] Agregar `register_lead(...)` y `get_lead(email)` al servidor MCP.
-  - [ ] Escribir un `after_tool_callback` que guarde `lead_id` en el state cuando alguna de esas dos tools responde bien.
-- ✅ Después de registrarte, "¿qué datos tienen míos?" responde sin volver a pedirte el email. El state se ve en `adk web`.
-- 🤔 ¿Por qué guardar el `lead_id` en el state y no confiar en que el LLM lo recuerde?
+  - [ ] Add `register_lead(...)` and `get_lead(email)` to the MCP server.
+  - [ ] Write an `after_tool_callback` that stores `lead_id` in the state when either of those two tools succeeds.
+- ✅ After registering, "what info do you have on me?" replies without asking for the email again. The state is visible in `adk web`.
+- 🤔 Why store `lead_id` in the state instead of trusting the LLM to remember it?
 
-## Fase 7: Agendar visitas (regla condicional)
-- **Objetivo**: que no se pueda agendar una visita sin estar registrado.
-- **Conceptos**: `before_tool_callback`, bloquear una tool devolviendo un `dict`, modificar los args, validaciones en el server.
+## Phase 7: Booking visits (conditional rule)
+- **Goal**: make it impossible to book a visit without being registered.
+- **Concepts**: `before_tool_callback`, blocking a tool by returning a `dict`, modifying the args, server-side validations.
 - **Steps**:
-  - [ ] Agregar `book_visit(lead_id, property_id, visit_datetime)` al servidor MCP, con estas validaciones: la propiedad está `available`, la fecha es futura y en horario laboral, y el horario no está ocupado.
-  - [ ] Escribir un `before_tool_callback` que bloquee `book_visit` si no hay `state["lead_id"]` y que, si lo hay, lo inyecte en los args.
-- ✅ Si intentás agendar sin registrarte, el bot te pide los datos primero. Con registro, se crea el booking.
-- 🤔 Si el callback ya bloquea, ¿para qué validar también en el server?
+  - [ ] Add `book_visit(lead_id, property_id, visit_datetime)` to the MCP server, with these validations: the property is `available`, the date is in the future and within business hours, and the slot isn't already booked.
+  - [ ] Write a `before_tool_callback` that blocks `book_visit` when there's no `state["lead_id"]`, and injects it into the args when there is.
+- ✅ If you try to book without registering, the bot asks for your details first. Once registered, the booking is created.
+- 🤔 If the callback already blocks it, why also validate on the server?
 
-## Fase 8: Text-to-SQL de solo lectura
-- **Objetivo**: responder preguntas libres sobre propiedades ("precio promedio por m² en Belgrano").
-- **Conceptos**: text-to-SQL, prompt con el schema, defensa en capas.
+## Phase 8: Read-only text-to-SQL
+- **Goal**: answer free-form questions about properties ("average price per m² in Belgrano").
+- **Concepts**: text-to-SQL, prompting with the schema, defense in depth.
 - **Steps**:
-  - [ ] Agregar `describe_properties_schema()` y `run_select(query)` al servidor, con una conexión `mode=ro` y un `LIMIT` por defecto.
-  - [ ] En el `before_tool_callback`, permitir `run_select` solo si es un único `SELECT` sobre `properties`.
-- ✅ Las preguntas libres funcionan. "Mostrame todos los emails de leads" se rechaza.
-- 🤔 ¿Cuándo conviene una tool tipada y cuándo text-to-SQL?
+  - [ ] Add `describe_properties_schema()` and `run_select(query)` to the server, with a `mode=ro` connection and a default `LIMIT`.
+  - [ ] In the `before_tool_callback`, allow `run_select` only if it's a single `SELECT` on `properties`.
+- ✅ Free-form questions work. "Show me all the leads' emails" is refused.
+- 🤔 When does a typed tool make more sense than text-to-SQL?
 
-## Fase 9: Evaluación
-- **Objetivo**: medir el agente de forma repetible.
-- **Conceptos**: evalsets, `tool_trajectory_avg_score` vs `response_match_score`, umbrales.
+## Phase 9: Evaluation
+- **Goal**: measure the agent in a repeatable way.
+- **Concepts**: evalsets, `tool_trajectory_avg_score` vs `response_match_score`, thresholds.
 - **Steps**:
-  - [ ] Armar casos para: búsqueda, info de la agencia, registro y visita, visita sin registro (tiene que rechazarse) y SQL sobre leads (tiene que rechazarse).
-  - [ ] Correr `adk eval realty_agent evals/realty.evalset.json`.
-- ✅ La evaluación pasa los umbrales.
+  - [ ] Build cases for: search, agency info, register and book, booking without registration (must be refused), and SQL over leads (must be refused).
+  - [ ] Run `adk eval realty_agent evals/realty.evalset.json`.
+- ✅ The evaluation passes the thresholds.
 
-## Fase 10: Extras (opcional)
-- [ ] Multi-agente: un recepcionista que delega en un `property_search_agent` y un `booking_agent`.
-- [ ] `adk api_server` con un cliente mínimo.
-- [ ] Cancelar o reprogramar visitas (`cancel_booking`).
-- [ ] Deploy con `adk deploy cloud_run`.
+## Phase 10: Extras (optional)
+- [ ] Multi-agent: a receptionist that delegates to a `property_search_agent` and a `booking_agent`.
+- [ ] `adk api_server` with a minimal client.
+- [ ] Cancel or reschedule visits (`cancel_booking`).
+- [ ] Deploy with `adk deploy cloud_run`.
