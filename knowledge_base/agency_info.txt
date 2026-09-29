@@ -1,0 +1,58 @@
+SUR NORTE REAL ESTATE (fictional data, for educational use)
+
+ABOUT US
+Sur Norte Real Estate is a Buenos Aires real estate agency founded in 2009.
+We specialize in selling houses, apartments in buildings, PH units and land
+in the City of Buenos Aires. Our team has 12 licensed agents.
+
+OFFICE AND CONTACT
+- Address: Av. Cabildo 2450, 3rd floor, office B, Belgrano, CABA (C1428).
+- Phone: (011) 4780-5500
+- WhatsApp: +54 9 11 5555-0142
+- Email: contact@surnorte-realestate.example
+- Website: www.surnorte-realestate.example
+
+OFFICE HOURS
+- Monday to Friday: 9:00 to 19:00
+- Saturday: 10:00 to 14:00
+- Sundays and public holidays: closed
+
+PROPERTY VISIT HOURS
+- Monday to Friday: 9:00 to 18:00 (last slot at 17:00)
+- Saturday: 10:00 to 13:00 (last slot at 12:00)
+- Each visit lasts 1 hour and slots start on the hour (e.g. 10:00, 11:00).
+- To book a visit you must be registered with first name, last name,
+  email and phone number.
+
+AREAS WE COVER
+Palermo, Belgrano, Núñez, Colegiales, Recoleta, Caballito and Villa Urquiza.
+
+SERVICES
+- Property sales: houses, buildings, PH units and land.
+- Free appraisals for owners who want to sell.
+- Mortgage advice with partner banks.
+- Paperwork management and support all the way to the deed signing.
+
+HOW WE WORK
+1. You tell us what you're looking for (property type, area, budget).
+2. We show you the available properties that match.
+3. You register and we book a visit with an agent.
+4. If you're interested, we guide you through the reservation and the deed.
+
+FREQUENTLY ASKED QUESTIONS
+- What currency are prices listed in?
+  US dollars (USD), as is standard in the Argentine real estate market.
+- Do you charge the buyer a commission?
+  Yes, 3% plus VAT on the transaction value, paid at the deed signing.
+- Do you handle rentals?
+  No, for now we only work with sales.
+- Can I visit a property without registering?
+  No. We need your contact details to coordinate the visit with the agent
+  and the owner.
+- Can I cancel or reschedule a visit?
+  Yes, with at least 24 hours' notice by phone, WhatsApp or email.
+- What does it mean when a property is "reserved"?
+  Another buyer has placed a deposit. You can still ask about it, but no
+  new visits are booked until the reservation is resolved.
+- Do you accept property swaps?
+  They're evaluated case by case with the owner.

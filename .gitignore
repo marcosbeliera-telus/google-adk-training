@@ -1,0 +1,19 @@
+.env
+.venv/
+*.db
+__pycache__/
+*.pyc
+.adk/
+
+# Claude Code
+CLAUDE.md
+.claude/rules/
+
+# Placeholder folders: only phase stub comments so far, no real code yet.
+# Remove each entry (and commit) once that phase adds real content.
+# evals/ -> Phase 9, data/ -> Phase 3, mcp_server/ -> Phase 4
+evals/
+data/
+mcp_server/
+
+scripts.ipynb
