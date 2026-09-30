@@ -2,7 +2,7 @@
 
 Customer-support chatbot for a real estate agency, built with **[Google Agent Development Kit (ADK)](https://google.github.io/adk-docs/)** and connected to a database through **MCP**.
 
-> Educational project. The goal is to learn ADK: agents, tools, MCP, session state, callbacks and evaluation.
+> Educational project. Use ADK: agents, tools, MCP, session state, callbacks and evaluation.
 
 ## How to use it
 
@@ -43,11 +43,13 @@ flowchart LR
     A --> CB{{Callbacks<br/>guardrails + state}}
     CB --> MCP[MCP Server<br/>MCPServer · stdio]
     MCP --> DB[(SQLite<br/>realty.db)]
+    MCP -->|handoff_to_agent| H[/Human advisor<br/>handoffs table/]
 ```
 
 - The **agent** decides which tool to use. The LLM is consumed through Fuel iX with `FuelIXLlm`, a custom connector (`realty_agent/fuelix_llm.py`, inherits from `BaseLlm`) that calls `/v1/chat/completions` directly.
 - The **MCP server** is the only access point to the database.
 - **Callbacks** enforce business rules before and after each tool call.
+- **Handoff**: when the agent can't answer from the knowledge base or the database, `handoff_to_agent` logs the question in `handoffs` for a human advisor to pick up — it doesn't notify anyone in real time, it's just a queue.
 
 ## Data model
 
