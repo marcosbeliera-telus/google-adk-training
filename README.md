@@ -19,7 +19,7 @@ Open `http://localhost:8000`, pick `realty_agent` in the dropdown and try these 
 | # | Query | What happens | Status |
 |---|---|---|---|
 | 1 | *What time do you open on Saturdays?* | Answers from the knowledge base (`get_agency_info`). | ✅ |
-| 2 | *What properties do you have in Palermo?* | Lists properties in that area (`search_properties`). | ✅ |
+| 2 | *What properties do you have in Palermo?* | The LLM writes a read-only `SELECT` (`get_properties`) and lists the matching properties. | ✅ |
 | 3 | *Book a visit to that property for next Monday at 11:00.* | Asks for your name, email and phone. A `before_tool_callback` checks the email format, then `book_visit` saves the booking and your email is kept in the session state. | 🚧 In dev |
 | 4 | *What are the details of my visit?* | Asks for your email (unless it's already in the session state), then `get_booking_details(email)` looks it up. If no booking matches, the agent reveals nothing. Try it with `ana.garcia@example.com`. | 🚧 In dev |
 | 5 | *Can I pay with crypto?* | Not in the knowledge base, so the agent offers a human advisor, asks for your email and calls `handoff_to_agent`. | 🚧 In dev |
@@ -97,7 +97,7 @@ erDiagram
 | Tool | Type | Access |
 |---|---|---|
 | `get_agency_info()` | Local function tool | read |
-| `search_properties(...)`, `get_property(id)` | MCP | read |
+| `get_properties(sql)` | MCP (text-to-SQL, read-only, `properties` table only) | read |
 | `book_visit(property_id, visit_datetime, first_name, last_name, email, phone)` | MCP | write |
 | `get_booking_details(email)` | MCP | read |
 | `handoff_to_agent(email, question)` | MCP | write |
@@ -106,8 +106,9 @@ erDiagram
 
 1. **Valid email first.** A `before_tool_callback` checks the email format before `book_visit`, `get_booking_details` or `handoff_to_agent` reach the database.
 2. **Your visits only.** `get_booking_details` returns data only for bookings that match the given email; otherwise the agent reveals nothing.
-3. **Valid visits**: the property must be `available`, the date must be in the future and within business hours, and no two visits can be booked for the same property at the same time.
-4. **Hand off instead of guessing.** If the answer isn't in the knowledge base or the database, the agent offers a human advisor and calls `handoff_to_agent`.
+3. **SQL is fenced in.** `get_properties` runs on a read-only connection with a SQLite authorizer that only allows `SELECT` on `properties`; other tables (visitors' data), `PRAGMA` and writes are refused by SQLite itself, and results are capped at 10 rows.
+4. **Valid visits**: the property must be `available`, the date must be in the future and within business hours, and no two visits can be booked for the same property at the same time.
+5. **Hand off instead of guessing.** If the answer isn't in the knowledge base or the database, the agent offers a human advisor and calls `handoff_to_agent`.
 
 ## Stack
 
@@ -116,7 +117,7 @@ Python 3.11+ · `venv` + `pip` · `google-adk` · `mcp` (MCPServer) · `httpx` �
 ## Structure
 
 ```
-├── realty_agent/      # ADK agent: agent.py, tools.py, callbacks.py, fuelix_llm.py
+├── realty_agent/      # ADK agent: agent.py, tools.py, callbacks.py, fuelix_llm.py, eval_metrics.py
 ├── mcp_server/        # MCP server (server.py)
 ├── data/              # schema.sql, seed.py, realty.db
 ├── knowledge_base/    # agency_info.txt
@@ -126,7 +127,20 @@ Python 3.11+ · `venv` + `pip` · `google-adk` · `mcp` (MCPServer) · `httpx` �
 
 ## Evaluation
 
-`adk eval realty_agent evals/realty.evalset.json`
+```bash
+PYTHONPATH=. adk eval realty_agent evals/realty.evalset.json --config_file_path evals/test_config.json --print_detailed_results
+```
+
+Metrics (judge: `gpt-4o-mini` through Fuel iX):
+
+| Metric | What it checks |
+|---|---|
+| `tool_trajectory_avg_score` | The agent called the right tools (argument values ignored). |
+| Faithfulness (`hallucinations_v1`) | Every sentence of the answer is backed by the tool outputs. |
+| Context Recall (`context_recall`) | What the tools returned covers the reference answer. |
+| Context Precision (`context_precision`) | What the tools returned is relevant to the question. |
+
+`PYTHONPATH=.` is needed so `adk eval` can import the custom metrics. Details and pitfalls: `.claude/rules/evaluation.md`.
 
 ## Roadmap
 
