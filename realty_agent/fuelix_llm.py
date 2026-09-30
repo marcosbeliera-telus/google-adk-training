@@ -11,20 +11,37 @@ Scope: text turns and tool calling. No streaming.
 from __future__ import annotations
 
 import json
+import os
 from typing import AsyncGenerator
 
 import httpx
 from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
+from google.adk.models.registry import LLMRegistry
 from google.genai import types
+from pydantic import Field
 
 
 class FuelIXLlm(BaseLlm):
   """Calls Fuel iX's /v1/chat/completions endpoint directly."""
 
-  api_base: str
-  api_key: str
+  # Defaults from the env let ADK build it from just a model name, which is
+  # how LLMRegistry creates the judge model for LLM-based eval metrics.
+  api_base: str = Field(default_factory=lambda: os.environ["FUELIX_BASE_URL"])
+  api_key: str = Field(default_factory=lambda: os.environ["FUELIX_API_KEY"])
+
+  @classmethod
+  def supported_models(cls) -> list[str]:
+    """Lists the model-name patterns LLMRegistry should route to this class.
+
+    Returns:
+      Regexes matched against model strings like "fuelix:gpt-4o-mini"; the
+      registry strips the "fuelix:" prefix before creating the instance.
+    """
+    return [r"fuelix:.*"]
+
+  # =========================== - ===========================
 
   def _content_to_messages(self, content: types.Content) -> list[dict]:
     """Converts one ADK message into one or more OpenAI-style chat messages.
@@ -72,6 +89,8 @@ class FuelIXLlm(BaseLlm):
 
     return [{"role": "user", "content": text}]
 
+  # =========================== - ===========================
+
   def _build_messages(self, llm_request: LlmRequest) -> list[dict]:
     """Builds the full OpenAI `messages` list: system prompt plus history.
 
@@ -90,6 +109,8 @@ class FuelIXLlm(BaseLlm):
     for content in llm_request.contents:
       messages.extend(self._content_to_messages(content))
     return messages
+
+  # =========================== - ===========================
 
   def _build_tools(self, llm_request: LlmRequest) -> list[dict]:
     """Converts the agent's ADK tool declarations into OpenAI `tools` format.
@@ -116,6 +137,8 @@ class FuelIXLlm(BaseLlm):
         })
     return tools
 
+  # =========================== - ===========================
+
   def _message_to_content(self, message: dict) -> types.Content:
     """Converts an OpenAI assistant message into an ADK model message.
 
@@ -141,6 +164,8 @@ class FuelIXLlm(BaseLlm):
       )
     return types.Content(role="model", parts=parts)
 
+  # =========================== - ===========================
+
   async def generate_content_async(
       self, llm_request: LlmRequest, stream: bool = False
   ) -> AsyncGenerator[LlmResponse, None]:
@@ -159,7 +184,9 @@ class FuelIXLlm(BaseLlm):
       raise NotImplementedError("FuelIXLlm does not support streaming yet.")
 
     payload = {
-        "model": self.model,
+        # ADK's eval judge passes the registry string ("fuelix:gpt-4o-mini")
+        # as-is, but Fuel iX only knows the bare model name.
+        "model": self.model.removeprefix("fuelix:"),
         "messages": self._build_messages(llm_request),
     }
     tools = self._build_tools(llm_request)
@@ -189,3 +216,8 @@ class FuelIXLlm(BaseLlm):
         content=self._message_to_content(data["choices"][0]["message"]),
         usage_metadata=usage_metadata,
     )
+
+# =========================== - ===========================
+
+# Lets ADK build this class from a model string such as "fuelix:gpt-4o-mini".
+LLMRegistry.register(FuelIXLlm)

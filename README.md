@@ -20,8 +20,8 @@ Open `http://localhost:8000`, pick `realty_agent` in the dropdown and try these 
 |---|---|---|---|
 | 1 | *What time do you open on Saturdays?* | Answers from the knowledge base (`get_agency_info`). | ✅ |
 | 2 | *What properties do you have in Palermo?* | The LLM writes a read-only `SELECT` (`get_properties`) and lists the matching properties. | ✅ |
-| 3 | *Book a visit to that property for next Monday at 11:00.* | Asks for your name, email and phone. A `before_tool_callback` checks the email format, then `book_visit` saves the booking and your email is kept in the session state. | 🚧 In dev |
-| 4 | *What are the details of my visit?* | Asks for your email (unless it's already in the session state), then `get_booking_details(email)` looks it up. If no booking matches, the agent reveals nothing. Try it with `ana.garcia@example.com`. | 🚧 In dev |
+| 3 | *Book a visit to that property for next Monday at 11:00.* | Asks for your name, email and phone. A `before_tool_callback` checks the email format, then `book_visit` saves the booking and your email is kept in the session state. | ✅ |
+| 4 | *What are the details of my visit?* | Asks for your email (unless it's already in the session state), then `get_booking_details(email)` looks it up. If no booking matches, the agent reveals nothing. Try it with `ana.garcia@example.com`. | ✅ |
 | 5 | *Can I pay with crypto?* | Not in the knowledge base, so the agent offers a human advisor, asks for your email and calls `handoff_to_agent`. | 🚧 In dev |
 
 ## What it does
@@ -68,7 +68,7 @@ erDiagram
         text    location
         text    status "available | reserved | sold"
         text    description
-        date    created_at
+        timestamp created_at "UTC, ISO 8601"
     }
     bookings {
         string  id PK
@@ -77,16 +77,16 @@ erDiagram
         text    last_name
         text    email
         text    phone
-        text    visit_datetime
+        timestamp visit_datetime "UTC, ISO 8601"
         text    status "scheduled | cancelled | done"
-        text    created_at
+        timestamp created_at "UTC, ISO 8601"
     }
     handoffs {
         string  id PK
         text    email
         text    question
         text    status "open | closed"
-        date    created_at
+        timestamp created_at "UTC, ISO 8601"
     }
 ```
 
@@ -107,7 +107,7 @@ erDiagram
 1. **Valid email first.** A `before_tool_callback` checks the email format before `book_visit`, `get_booking_details` or `handoff_to_agent` reach the database.
 2. **Your visits only.** `get_booking_details` returns data only for bookings that match the given email; otherwise the agent reveals nothing.
 3. **SQL is fenced in.** `get_properties` runs on a read-only connection with a SQLite authorizer that only allows `SELECT` on `properties`; other tables (visitors' data), `PRAGMA` and writes are refused by SQLite itself, and results are capped at 10 rows.
-4. **Valid visits**: the property must be `available`, the date must be in the future and within business hours, and no two visits can be booked for the same property at the same time.
+4. **Valid visits**: the property must be `available`, the date must be in the future and within business hours (visits are stored in UTC, `YYYY-MM-DDTHH:MM:SSZ`; the hours are checked in Buenos Aires time), and no two visits can be booked for the same property at the same time.
 5. **Hand off instead of guessing.** If the answer isn't in the knowledge base or the database, the agent offers a human advisor and calls `handoff_to_agent`.
 
 ## Stack
@@ -127,18 +127,20 @@ Python 3.11+ · `venv` + `pip` · `google-adk` · `mcp` (MCPServer) · `httpx` �
 
 ## Evaluation
 
+Evaluation runs entirely on ADK's own evaluation framework (its built-in metrics, plus two custom ones plugged into it), with no external evaluation libraries such as RAGAS.
+
 ```bash
 PYTHONPATH=. adk eval realty_agent evals/realty.evalset.json --config_file_path evals/test_config.json --print_detailed_results
 ```
 
-Metrics (judge: `gpt-4o-mini` through Fuel iX):
+Metrics (LLM judges use `gpt-4o-mini` through Fuel iX):
 
-| Metric | What it checks |
-|---|---|
-| `tool_trajectory_avg_score` | The agent called the right tools (argument values ignored). |
-| Faithfulness (`hallucinations_v1`) | Every sentence of the answer is backed by the tool outputs. |
-| Context Recall (`context_recall`) | What the tools returned covers the reference answer. |
-| Context Precision (`context_precision`) | What the tools returned is relevant to the question. |
+| Metric | Source | What it checks |
+|---|---|---|
+| `tool_trajectory_avg_score` | ADK built-in | The agent called the right tools (argument values ignored). |
+| Faithfulness (`hallucinations_v1`) | ADK built-in, LLM judge | Every sentence of the answer is backed by the tool outputs. |
+| Context Recall (`context_recall`) | Custom, ours, LLM judge | What the tools returned covers the reference answer. |
+| Context Precision (`context_precision`) | Custom, ours, LLM judge | What the tools returned is relevant to the question. |
 
 `PYTHONPATH=.` is needed so `adk eval` can import the custom metrics. Details and pitfalls: `.claude/rules/evaluation.md`.
 

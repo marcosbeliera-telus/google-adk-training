@@ -1,0 +1,32 @@
+{
+  "criteria": {
+    "tool_trajectory_avg_score": {
+      "threshold": 1.0,
+      "match_type": "EXACT",
+      "ignore_args": true
+    },
+    "hallucinations_v1": {
+      "threshold": 0.8,
+      "judge_model_options": {
+        "judge_model": "fuelix:gpt-4o-mini",
+        "num_samples": 1
+      }
+    },
+    "context_recall": 0.8,
+    "context_precision": 0.8
+  },
+  "custom_metrics": {
+    "context_recall": {
+      "code_config": {
+        "name": "realty_agent.eval_metrics.context_recall"
+      },
+      "description": "Share of the reference answer's claims supported by what the tools returned."
+    },
+    "context_precision": {
+      "code_config": {
+        "name": "realty_agent.eval_metrics.context_precision"
+      },
+      "description": "Share of the retrieved chunks that are relevant to the question."
+    }
+  }
+}

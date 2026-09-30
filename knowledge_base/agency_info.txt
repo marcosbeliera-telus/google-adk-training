@@ -21,8 +21,8 @@ PROPERTY VISIT HOURS
 - Monday to Friday: 9:00 to 18:00 (last slot at 17:00)
 - Saturday: 10:00 to 13:00 (last slot at 12:00)
 - Each visit lasts 1 hour and slots start on the hour (e.g. 10:00, 11:00).
-- To book a visit you must be registered with first name, last name,
-  email and phone number.
+- To book a visit you just need to share your first name, last name,
+  email and phone number; no prior registration is required.
 
 AREAS WE COVER
 Palermo, Belgrano, Núñez, Colegiales, Recoleta, Caballito and Villa Urquiza.
@@ -46,9 +46,9 @@ FREQUENTLY ASKED QUESTIONS
   Yes, 3% plus VAT on the transaction value, paid at the deed signing.
 - Do you handle rentals?
   No, for now we only work with sales.
-- Can I visit a property without registering?
-  No. We need your contact details to coordinate the visit with the agent
-  and the owner.
+- Do I need to register before visiting a property?
+  No, there's no registration step. We just need your contact details
+  (name, email, phone) at the time you book the visit.
 - Can I cancel or reschedule a visit?
   Yes, with at least 24 hours' notice by phone, WhatsApp or email.
 - What does it mean when a property is "reserved"?

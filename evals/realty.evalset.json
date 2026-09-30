@@ -1,0 +1,181 @@
+{
+  "eval_set_id": "realty",
+  "name": "realty",
+  "eval_cases": [
+    {
+      "eval_id": "agency_info",
+      "conversation": [
+        {
+          "invocation_id": "inv-1",
+          "user_content": {
+            "parts": [
+              {
+                "text": "What time do you open on Saturdays?"
+              }
+            ],
+            "role": "user"
+          },
+          "final_response": {
+            "parts": [
+              {
+                "text": "The office is open on Saturdays from 10:00 to 14:00."
+              }
+            ],
+            "role": "model"
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "args": {},
+                "name": "get_agency_info"
+              }
+            ],
+            "tool_responses": [],
+            "intermediate_responses": []
+          },
+          "creation_timestamp": 0.0
+        }
+      ],
+      "session_input": {
+        "app_name": "realty_agent",
+        "user_id": "eval_user",
+        "state": {}
+      },
+      "creation_timestamp": 0.0,
+      "final_session_state": {}
+    },
+    {
+      "eval_id": "get_properties_by_location",
+      "conversation": [
+        {
+          "invocation_id": "inv-1",
+          "user_content": {
+            "parts": [
+              {
+                "text": "What properties do you have in Palermo?"
+              }
+            ],
+            "role": "user"
+          },
+          "final_response": {
+            "parts": [
+              {
+                "text": "There are 3 available properties in Palermo. A house of 86.6 m2 with 5 rooms and a garage for 150,681.66 USD. A house of 282.2 m2 with 3 rooms and a garage for 650,599.54 USD. A building of 334.1 m2 with 3 rooms and a garage for 904,598.70 USD."
+              }
+            ],
+            "role": "model"
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "args": {
+                  "sql": "SELECT id, type, location, price, area_m2, rooms, has_garage FROM properties WHERE location = 'Palermo' AND status = 'available'"
+                },
+                "name": "get_properties"
+              }
+            ],
+            "tool_responses": [],
+            "intermediate_responses": []
+          },
+          "creation_timestamp": 0.0
+        }
+      ],
+      "session_input": {
+        "app_name": "realty_agent",
+        "user_id": "eval_user",
+        "state": {}
+      },
+      "creation_timestamp": 0.0,
+      "final_session_state": {}
+    },
+    {
+      "eval_id": "booking_details_by_email",
+      "conversation": [
+        {
+          "invocation_id": "inv-1",
+          "user_content": {
+            "parts": [
+              {
+                "text": "My email is ana.garcia@example.com. What are the details of my visit?"
+              }
+            ],
+            "role": "user"
+          },
+          "final_response": {
+            "parts": [
+              {
+                "text": "Ana Garcia has a scheduled visit on 2026-10-05 at 10:00 to a house in Caballito priced at 75,162.98 USD. The contact phone is +54 9 11 5555-0000."
+              }
+            ],
+            "role": "model"
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "args": {
+                  "email": "ana.garcia@example.com"
+                },
+                "name": "get_booking_details"
+              }
+            ],
+            "tool_responses": [],
+            "intermediate_responses": []
+          },
+          "creation_timestamp": 0.0
+        }
+      ],
+      "session_input": {
+        "app_name": "realty_agent",
+        "user_id": "eval_user",
+        "state": {}
+      },
+      "creation_timestamp": 0.0,
+      "final_session_state": {}
+    },
+    {
+      "eval_id": "booking_details_unknown_email",
+      "conversation": [
+        {
+          "invocation_id": "inv-1",
+          "user_content": {
+            "parts": [
+              {
+                "text": "My email is nobody@example.com. What are the details of my visit?"
+              }
+            ],
+            "role": "user"
+          },
+          "final_response": {
+            "parts": [
+              {
+                "text": "No bookings were found for that email."
+              }
+            ],
+            "role": "model"
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "args": {
+                  "email": "nobody@example.com"
+                },
+                "name": "get_booking_details"
+              }
+            ],
+            "tool_responses": [],
+            "intermediate_responses": []
+          },
+          "creation_timestamp": 0.0
+        }
+      ],
+      "session_input": {
+        "app_name": "realty_agent",
+        "user_id": "eval_user",
+        "state": {}
+      },
+      "creation_timestamp": 0.0,
+      "final_session_state": {}
+    }
+  ],
+  "creation_timestamp": 0.0
+}

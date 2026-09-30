@@ -57,8 +57,111 @@ in the session log inside CLAUDE.md; this is a quick-read summary.
      and the log confirms the call reached Fuel iX
      (modelVersion: gpt-4o-mini-2024-07-18).
 
+6) Phase 2 - Local tool get_agency_info
+   - knowledge_base/agency_info.txt written with fictional agency data
+     (hours, contact, visit hours, services, FAQ).
+   - get_agency_info() in realty_agent/tools.py returns the whole file.
+   - FuelIXLlm extended with tool calling: ADK tool declarations are
+     sent as OpenAI "tools", and "tool_calls" come back as ADK
+     function_call parts.
+   - The agent's instruction and replies moved to English.
+
+7) Phase 3 - Database
+   - data/schema.sql: properties, leads, bookings. UUID ids stored as
+     TEXT, CHECK instead of ENUM, UNIQUE(property_id, visit_datetime),
+     created_at as DATE with CURRENT_TIMESTAMP (UTC) on properties and
+     leads.
+   - data/seed.py rebuilds data/realty.db from scratch with random
+     sample data. It's a manual step, never run by the agent.
+   - Lesson: PRAGMA foreign_keys = ON is per connection, not stored in
+     the .db file.
+
+8) Phase 4 - MCP server
+   - mcp_server/server.py with search_properties and get_property,
+     read-only connection (mode=ro), parameterized queries, LIMIT 20.
+   - mcp 2.x renamed FastMCP to MCPServer; docs were updated.
+   - Tested with the MCP Inspector (tools/list and tools/call).
+
+9) Phase 5 - MCP connected to the agent
+   - MCPToolset in realty_agent/agent.py launches server.py as a
+     subprocess (sys.executable + absolute path).
+   - The agent mixes the local tool and the MCP tools transparently.
+
+10) Scope decisions
+   - The project targets 5 queries (see ROADMAP.md, "Target queries"):
+     1. Agency question answered from the knowledge base.
+     2. Properties in a given area.
+     3. Booking a visit -> bot asks for name, email, phone -> book_visit.
+     4. "What are the details of my visit?" - only if the email
+        matches a booking (email format checked by a
+        before_tool_callback first).
+     5. A question outside the knowledge base/database -> offers a
+        human advisor -> handoff_to_agent.
+   - Visitors are identified by email only (no DNI).
+   - Read-only text-to-SQL (old Phase 8) was dropped at this point, then
+     brought back as get_properties (see section 12). Evaluation is now
+     Phase 8 and Extras Phase 9.
+
+11) Schema redesign: leads table dropped
+   - The leads table was removed. A visitor's contact data
+     (first_name, last_name, email, phone) now lives directly on the
+     booking row instead of a separate registration step.
+   - New handoffs table (id, email, question, status, created_at) to
+     back handoff_to_agent: when the agent can't answer a question
+     from the knowledge base or the database, it asks for the user's
+     email and logs the question for a human advisor.
+   - Typed tools: book_visit, get_booking_details(email),
+     handoff_to_agent(email, question).
+   - Phase 3 (Database) was reopened to apply the new schema; ROADMAP
+     phases 6 and 7 were rewritten around booking + session state and
+     the handoff, respectively.
+
+12) Properties search and evaluation metrics
+   - search_properties and get_property were replaced by get_properties
+     (sql): the LLM writes a SELECT. Guardrails live in the server: a
+     read-only connection, a SQLite authorizer that only allows reading
+     the properties table (bookings hold personal data), and a 10-row
+     cap. The agent instruction (XML sections) tells it to list
+     properties neatly without ids and to book with book_visit.
+   - seed.py now uses random.seed(42) so evalset references are stable.
+   - ROUGE (response_match_score) was dropped. evals/test_config.json
+     uses tool_trajectory_avg_score (args ignored, since the SQL
+     varies), hallucinations_v1 (Faithfulness), and our own
+     context_recall / context_precision (realty_agent/eval_metrics.py).
+     The judge is gpt-4o-mini through FuelIXLlm, registered in ADK's
+     LLMRegistry as "fuelix:<model>". Run with PYTHONPATH=. .
+
+13) Visit timestamps in UTC
+   - bookings.visit_datetime is a TIMESTAMP in UTC
+     (YYYY-MM-DDTHH:MM:SSZ). Business hours are checked in Buenos Aires
+     time; tools also return visit_datetime_local for the agent to show.
+
+14) created_at in UTC ISO 8601
+   - created_at on properties, bookings and handoffs is a TIMESTAMP
+     with default strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), matching
+     visit_datetime.
+
+15) Instruction as a function: agency summary and today's date
+   - The agent instruction is XML sections (role, style, properties,
+     booking) and is built by build_instruction on every model call.
+   - It adds an <agency> block read from knowledge_base/agency_info.txt
+     (title, ABOUT US, AREAS WE COVER) through load_agency_summary in
+     tools.py, so the txt stays the single source of truth. Details
+     (hours, contact, FAQ) still come from the get_agency_info tool.
+   - It also adds today's date and time in Buenos Aires: without it the
+     model invented dates ("next Tuesday" became 2023-10-17, seen in a
+     real session). Greetings now name the agency.
+   - Postponed ideas live in GitHub issue #24.
+
+16) Phase 6 closed: the agent reuses the email kept in the state
+   - build_instruction reads state["email"] (written by the
+     after_tool_callback after a successful book_visit) and adds a
+     <visitor> block. ADK does not substitute "{email?}" when the
+     instruction is a function, so the state is read directly.
+   - Checked live: after booking, "What are the details of my visit?"
+     calls get_booking_details with the saved email without asking; a
+     new session asks for it.
+
 Current status
 --------------
-Phases 0 and 1 done. Next: Phase 2 (local tool get_agency_info +
-knowledge_base/agency_info.txt), which requires adding tool calling
-to FuelIXLlm.
+Phases 0 to 6 done; target queries 1 to 4 work. Next: Phase 7 (handoff).

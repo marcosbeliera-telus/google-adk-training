@@ -3,7 +3,18 @@
 Each phase has: **goal → concepts → steps → checkpoint ✅**. Claude implements each step and Marcos approves it before moving on.
 The data model, tools and business rules are in the [README](README.md).
 
-**Current phase: 2**
+**Current phase: 7**
+
+## Target queries
+The project is done when the agent can handle these 5 queries (same list as "How to use it" in the README):
+
+| # | Query | Phase |
+|---|---|---|
+| 1 | *What time do you open on Saturdays?* → answered from the knowledge base | 2 ✅ |
+| 2 | *What properties do you have in Palermo?* → lists properties in that area | 5 ✅ |
+| 3 | *Book a visit to that property for next Monday at 11:00.* → asks for name, email and phone | 6 ✅ |
+| 4 | *What are the details of my visit?* → asks for the email, only if it matches a booking | 6 ✅ |
+| 5 | *Can I pay with crypto?* → not in the knowledge base, hands off to a human advisor | 7 |
 
 ---
 
@@ -33,25 +44,26 @@ The data model, tools and business rules are in the [README](README.md).
 - **Steps**:
   - [x] Write `knowledge_base/agency_info.txt` with name, address, hours, contact, services and FAQ.
   - [x] Implement `get_agency_info()` in `tools.py` and register it on the agent (includes adding tool calling to `FuelIXLlm`).
-  - [ ] Check the events tab in `adk web`: the `function_call` and the `function_response`.
+  - [x] Check the events tab in `adk web`: the `function_call` and the `function_response`.
 - ✅ "What time do you open?" triggers the tool and the reply comes from the `.txt` file.
 - 🤔 What happens if the user asks something that isn't in the file?
 
 ## Phase 3: Database
 - **Goal**: have a SQLite database with the 3 tables and sample data.
-- **Concepts**: PK/FK, `PRAGMA foreign_keys = ON`, `CHECK` as an ENUM replacement, `UNIQUE`, dates in ISO 8601.
+- **Concepts**: PK/FK, `PRAGMA foreign_keys = ON`, `CHECK` as an ENUM replacement, `UNIQUE`, timestamps in UTC as ISO 8601 (`YYYY-MM-DDTHH:MM:SSZ`).
 - **Steps**:
-  - [ ] Write `data/schema.sql` with `properties`, `leads` and `bookings`.
-  - [ ] Write `data/seed.py` to create `data/realty.db` with about 20–30 varied properties (types, areas, statuses) and a few leads and bookings.
+  - [x] Write `data/schema.sql` with `properties`, `bookings` (carries the visitor's contact data directly: `first_name`, `last_name`, `email`, `phone`) and `handoffs`.
+  - [x] Write `data/seed.py` to create `data/realty.db` with about 20–30 varied properties (types, areas, statuses) and a few bookings, including a fixed one for `ana.garcia@example.com`.
 - ✅ With `sqlite3 data/realty.db` you can list the `available` properties in an area.
-- 🤔 What happens if you insert a booking with a `lead_id` that doesn't exist? What if you don't enable `foreign_keys`?
+- 🤔 What happens if you insert a booking with a `property_id` that doesn't exist? What if you don't enable `foreign_keys`?
 
 ## Phase 4: MCP server (read-only)
 - **Goal**: expose the database as MCP tools, independent of ADK.
-- **Concepts**: what MCP is (client/server, tools), stdio transport, `FastMCP` and `@mcp.tool()`.
+- **Concepts**: what MCP is (client/server, tools), stdio transport, `MCPServer` (mcp 2.x; was `FastMCP` in mcp 1.x) and `@mcp.tool()`.
 - **Steps**:
-  - [ ] Create `mcp_server/server.py` with `search_properties(...)` (optional filters) and `get_property(property_id)`.
-  - [ ] Test it with `npx @modelcontextprotocol/inspector python mcp_server/server.py`.
+  - [x] Create `mcp_server/server.py` with `search_properties(...)` (optional filters) and `get_property(property_id)`.
+  - [x] Replace both with `get_properties(sql)`: a read-only text-to-SQL tool restricted to the `properties` table by a SQLite authorizer (other tables, PRAGMA and writes are refused).
+  - [x] Test it with `npx @modelcontextprotocol/inspector python mcp_server/server.py`.
 - ✅ The Inspector lists the tools and returns properties.
 - 🤔 Why can't a stdio MCP server use `print()` for logging?
 
@@ -59,46 +71,42 @@ The data model, tools and business rules are in the [README](README.md).
 - **Goal**: have the agent use the MCP tools.
 - **Concepts**: `MCPToolset`, `StdioConnectionParams`, `tool_filter`, the subprocess lifecycle.
 - **Steps**:
-  - [ ] Add an `MCPToolset` to the agent that launches `server.py` (with an absolute path).
-  - [ ] Adjust the `instruction` so it presents properties clearly.
-- ✅ "What houses with a garage are there in Palermo?" uses `search_properties`.
+  - [x] Add an `MCPToolset` to the agent that launches `server.py` (with an absolute path).
+  - [x] Adjust the `instruction` so it presents properties clearly.
+  - [x] Make the `instruction` a function (`build_instruction`) that adds, on every model call, a summary of the agency read from `knowledge_base/agency_info.txt` (single source of truth) and today's date and time in Buenos Aires.
+- ✅ "What houses with a garage are there in Palermo?" uses `get_properties`.
 
-## Phase 6: Leads and session state
-- **Goal**: register and identify the user.
-- **Concepts**: `session.state`, `tool_context.state`, `after_tool_callback`, `{lead_id?}` placeholders in the `instruction`.
+## Phase 6: Booking visits and session state
+- **Goal**: book a visit with just name, email and phone, and look it up later by email.
+- **Concepts**: `session.state`, `tool_context.state`, `before_tool_callback` / `after_tool_callback`, server-side validations.
 - **Steps**:
-  - [ ] Add `register_lead(...)` and `get_lead(email)` to the MCP server.
-  - [ ] Write an `after_tool_callback` that stores `lead_id` in the state when either of those two tools succeeds.
-- ✅ After registering, "what info do you have on me?" replies without asking for the email again. The state is visible in `adk web`.
-- 🤔 Why store `lead_id` in the state instead of trusting the LLM to remember it?
+  - [x] Add `book_visit(property_id, visit_datetime, first_name, last_name, email, phone)` to the MCP server, with these validations: the property is `available`, the date is in the future and within business hours (timestamps are UTC; the hours are checked in Buenos Aires time), and the slot isn't already booked.
+  - [x] Add `get_booking_details(email)` to the MCP server. Returns data only when the email matches a booking; otherwise status "error".
+  - [x] Write a `before_tool_callback` that validates the email format before `book_visit` / `get_booking_details` reach the database.
+  - [x] Write an `after_tool_callback` that stores the email in the state when `book_visit` succeeds.
+  - [x] Make `build_instruction` read `state["email"]` and add a `<visitor>` block when it is set, so the agent doesn't ask for the email again after a booking. (An instruction function gets no `{email?}` substitution from ADK, so the state is read directly.)
+  - [x] Tell the agent to convert the visitor's local time to UTC before `book_visit`, and to show `visit_datetime_local` back (today's date comes from `build_instruction`, so "next Tuesday" resolves correctly).
+- ✅ Target queries 3 and 4 work. With an unknown email the agent reveals nothing. After booking, "what are the details of my visit?" replies without asking for the email again. The state is visible in `adk web`.
+- 🤔 Why store the email in the state instead of trusting the LLM to remember it?
 
-## Phase 7: Booking visits (conditional rule)
-- **Goal**: make it impossible to book a visit without being registered.
-- **Concepts**: `before_tool_callback`, blocking a tool by returning a `dict`, modifying the args, server-side validations.
+## Phase 7: Handoff to a human
+- **Goal**: don't let the agent guess when it doesn't know the answer.
+- **Concepts**: `before_tool_callback` reuse, deciding when an LLM should escalate instead of answering.
 - **Steps**:
-  - [ ] Add `book_visit(lead_id, property_id, visit_datetime)` to the MCP server, with these validations: the property is `available`, the date is in the future and within business hours, and the slot isn't already booked.
-  - [ ] Write a `before_tool_callback` that blocks `book_visit` when there's no `state["lead_id"]`, and injects it into the args when there is.
-- ✅ If you try to book without registering, the bot asks for your details first. Once registered, the booking is created.
-- 🤔 If the callback already blocks it, why also validate on the server?
+  - [ ] Add `handoff_to_agent(email, question)` to the MCP server: inserts a row into `handoffs` with status `open`.
+  - [ ] Adjust the `instruction` so the agent offers a human advisor and calls `handoff_to_agent` when the question isn't in the knowledge base or the database.
+- ✅ "Can I pay with crypto?" makes the agent ask for an email and call `handoff_to_agent`.
+- 🤔 How would the agent know a `handoffs` row was ever answered?
 
-## Phase 8: Read-only text-to-SQL
-- **Goal**: answer free-form questions about properties ("average price per m² in Belgrano").
-- **Concepts**: text-to-SQL, prompting with the schema, defense in depth.
-- **Steps**:
-  - [ ] Add `describe_properties_schema()` and `run_select(query)` to the server, with a `mode=ro` connection and a default `LIMIT`.
-  - [ ] In the `before_tool_callback`, allow `run_select` only if it's a single `SELECT` on `properties`.
-- ✅ Free-form questions work. "Show me all the leads' emails" is refused.
-- 🤔 When does a typed tool make more sense than text-to-SQL?
-
-## Phase 9: Evaluation
+## Phase 8: Evaluation
 - **Goal**: measure the agent in a repeatable way.
-- **Concepts**: evalsets, `tool_trajectory_avg_score` vs `response_match_score`, thresholds.
+- **Concepts**: evalsets, `tool_trajectory_avg_score`, LLM-judged metrics (Faithfulness, Context Recall, Context Precision) and custom metrics, thresholds.
 - **Steps**:
-  - [ ] Build cases for: search, agency info, register and book, booking without registration (must be refused), and SQL over leads (must be refused).
-  - [ ] Run `adk eval realty_agent evals/realty.evalset.json`.
+  - [ ] Build one case per target query, plus: looking up another visitor's booking with an unknown email (must be refused).
+  - [ ] Run `PYTHONPATH=. adk eval realty_agent evals/realty.evalset.json --config_file_path evals/test_config.json`.
 - ✅ The evaluation passes the thresholds.
 
-## Phase 10: Extras (optional)
+## Phase 9: Extras (optional)
 - [ ] Multi-agent: a receptionist that delegates to a `property_search_agent` and a `booking_agent`.
 - [ ] `adk api_server` with a minimal client.
 - [ ] Cancel or reschedule visits (`cancel_booking`).
