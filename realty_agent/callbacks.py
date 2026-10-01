@@ -5,7 +5,9 @@ from typing import Any
 from google.adk.tools.base_tool import BaseTool
 
 # Tools that receive an "email" argument and must get a well-formed one.
-EMAIL_TOOLS = {"book_visit", "get_booking_details"}
+EMAIL_TOOLS = {"book_visit", "get_booking_details", "handoff_to_human"}
+# Tools that, once they succeed, tell us the visitor's email for the session.
+EMAIL_SAVING_TOOLS = {"book_visit", "handoff_to_human"}
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 # =========================== - ===========================
@@ -25,7 +27,8 @@ def validate_email_before_tool(tool: BaseTool, args: dict[str, Any], tool_contex
   if tool.name not in EMAIL_TOOLS:
     return None
 
-  email = args.get("email", "")
+  # "or" covers the model sending email=null, which .get() alone would not.
+  email = args.get("email") or ""
   if not EMAIL_PATTERN.match(email):
     return {
         "status": "error",
@@ -36,7 +39,7 @@ def validate_email_before_tool(tool: BaseTool, args: dict[str, Any], tool_contex
 # =========================== - ===========================
 
 def save_email_after_tool(tool: BaseTool, args: dict[str, Any], tool_context: Any, tool_response: dict) -> dict | None:
-  """Stores the visitor's email in the session state after a successful booking (server.py/book_visit).
+  """Stores the visitor's email in the session state after a successful booking or handoff.
 
   Args:
     tool: The tool that just ran.
@@ -47,7 +50,7 @@ def save_email_after_tool(tool: BaseTool, args: dict[str, Any], tool_context: An
   Returns:
     Always None, so the original tool response is kept untouched.
   """
-  if tool.name != "book_visit":
+  if tool.name not in EMAIL_SAVING_TOOLS:
     return None
 
   # MCP tools arrive wrapped as {"content": [{"type": "text", "text": "<json>"}]}.
@@ -55,5 +58,3 @@ def save_email_after_tool(tool: BaseTool, args: dict[str, Any], tool_context: An
   if result.get("status") == "success":
     tool_context.state["email"] = args["email"]
   return None
-
-# Phase 7: handoff_to_agent -> log a question for a human advisor when the agent can't answer it.

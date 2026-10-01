@@ -12,7 +12,7 @@ The Realty Agent is a customer-support chatbot for a fictional real estate agenc
 | 2 | *What properties do you have in Palermo?* | `get_properties` (text-to-SQL over MCP) | ✅ |
 | 3 | *Book a visit to that property for next Monday at 11:00.* | `book_visit` (MCP) | ✅ |
 | 4 | *What are the details of my visit?* | `get_booking_details` (MCP), email from the session state | ✅ |
-| 5 | *Can I pay with crypto?* | `handoff_to_agent` (MCP) | Planned (Phase 7) |
+| 5 | *Can I pay with crypto?* | `handoff_to_human` (MCP) | ✅ |
 
 **Stack**: Python 3.12, `google-adk`, `mcp` 2.x, SQLite, and `gpt-4o-mini` reached through **Fuel iX** (an OpenAI-compatible gateway) with our own connector. No Gemini, no Vertex AI.
 
@@ -87,9 +87,9 @@ Key points:
 
 `root_agent` is an `LlmAgent` with two tool sources (`get_agency_info` and the `MCPToolset`) and two callbacks. Its `instruction` is not a string but a function, `build_instruction(context)`, that returns:
 
-1. `INSTRUCTION`: static XML sections (`<role>`, `<style>`, `<properties>`, `<booking>`). They set the tone, the property list format (never show ids), the booking steps and the local-time→UTC rule.
+1. `INSTRUCTION`: static XML sections (`<role>`, `<style>`, `<properties>`, `<booking>`, `<handoff>`). They set the tone, the property list format (never show ids), the booking steps, the local-time→UTC rule and the escalation rules (see 4.7).
 2. `<agency>`: a summary read from the knowledge base by `load_agency_summary()` (title, "ABOUT US", "AREAS WE COVER"). With it, the agent knows the agency's name and scope from the first message, and greets by name. Details still come from `get_agency_info`.
-3. `<visitor>`: only if `context.state["email"]` exists. It tells the model to reuse that email for `get_booking_details`.
+3. `<visitor>`: only if `context.state["email"]` exists. It tells the model to reuse that email for `get_booking_details` and `handoff_to_human`.
 4. `<today>`: the current date and hour in Buenos Aires.
 
 Considerations:
@@ -117,7 +117,7 @@ ADK talks to models through `BaseLlm`. `FuelIXLlm` inherits from it and implemen
 | `get_properties(sql)` | MCP | read | Text-to-SQL over the `properties` table. |
 | `book_visit(property_id, visit_datetime, first_name, last_name, email, phone)` | MCP | write | Creates a booking after server-side validation. |
 | `get_booking_details(email)` | MCP | read | Visits booked with that email. |
-| `handoff_to_agent(email, question)` | MCP | write | Planned for Phase 7: logs a question for a human advisor. |
+| `handoff_to_human(email, question)` | MCP | write | Logs a question for a human advisor, after the visitor accepted the offer. Idempotent for an identical open question. |
 
 Conventions:
 - **The docstring is the tool description.** ADK (or the MCP server) sends the signature, type hints and docstring to the model, and the model decides when to call the tool based on that text. Docstrings therefore say *when* to use the tool, not only what it does.
@@ -136,13 +136,42 @@ Conventions:
 
 ### 4.5 Callbacks (`realty_agent/callbacks.py`)
 
-- **`validate_email_before_tool`** (`before_tool_callback`): for `book_visit` and `get_booking_details`, it checks the `email` argument against a simple pattern. If it is malformed, it returns an error dict. In ADK, a `before_tool_callback` that returns a dict **skips the tool**, and that dict becomes the tool's result. The model then asks the visitor for a valid email.
-- **`save_email_after_tool`** (`after_tool_callback`): after `book_visit`, it parses the MCP envelope and, only if `status` is `"success"`, stores `tool_context.state["email"]`. It returns `None`, so the original response is kept.
+- **`validate_email_before_tool`** (`before_tool_callback`): for `book_visit`, `get_booking_details` and `handoff_to_human`, it checks the `email` argument against a simple pattern. If it is malformed, it returns an error dict. In ADK, a `before_tool_callback` that returns a dict **skips the tool**, and that dict becomes the tool's result. The model then asks the visitor for a valid email.
+- **`save_email_after_tool`** (`after_tool_callback`): after `book_visit` or `handoff_to_human`, it parses the MCP envelope and, only if `status` is `"success"`, stores `tool_context.state["email"]`. It returns `None`, so the original response is kept.
 - ADK passes callback arguments by name (`tool`, `args`, `tool_context`, `tool_response`). If the names don't match, it falls back to that canonical order by position.
 
 ### 4.6 Knowledge base
 
 `knowledge_base/agency_info.txt` is the single source of truth for agency facts. It is used in two ways: in full by `get_agency_info` (hours, contact, FAQ, commissions), and in part by `load_agency_summary` for the `<agency>` block. The file is organized as blocks separated by a blank line, each starting with an uppercase heading. The summary parser relies on that layout.
+
+### 4.7 Handoff to a human
+
+When the agent can't answer, it escalates to a human advisor instead of guessing. The rules live in the `<handoff>` section of the instruction, and the action is the MCP tool `handoff_to_human(email, question)`.
+
+```mermaid
+flowchart TD
+    Q[Question about the agency,<br/>properties or visits] --> T[Call get_agency_info /<br/>get_properties first]
+    T --> F{Answer in the<br/>tool output?}
+    F -- yes --> A[Answer only with that output]
+    F -- no --> O["Say 'I don't have that information'<br/>and offer a human advisor"]
+    O --> Y{Visitor says yes?}
+    Y -- no --> N[Accept it, offer other help]
+    Y -- yes --> E{Email in the<br/>session state?}
+    E -- yes --> H[handoff_to_human]
+    E -- no --> AE[Ask for the email] --> H
+    H --> R["Row in handoffs (status open)<br/>+ email saved in the state"]
+    OT[Off-topic question<br/>weather, jokes] --> D[Decline kindly,<br/>no handoff]
+```
+
+Considerations:
+- **Consent first.** The agent offers and waits for a yes. It never creates a ticket the visitor didn't ask for.
+- **Tools first, answer only from them.** The first version of the rule was softer, and the small model failed twice: it invented that the agency "does not accept cryptocurrency" (the text only says prices are in USD), and it denied offering mortgage advice without consulting the tool. The final wording is numbered, forbids inferring anything the tool output doesn't say, and tells the model to say "I don't have that information" instead of "we don't offer it".
+- **Off-topic is not a handoff.** The advisor queue is for agency questions the knowledge base doesn't cover (for example payment methods), not for weather or jokes.
+- **Name.** The tool is `handoff_to_human` because ADK ships a built-in `transfer_to_agent` that moves the conversation to another AI agent. Different thing, so a different name.
+- **Idempotent.** If an identical open handoff (same email, case-insensitive, same question) exists, the tool returns it instead of inserting a duplicate, because the model sometimes repeats a call.
+- **Server-side checks.** The question is trimmed, must not be empty and is capped at 1000 characters. The email format is checked by the `before_tool_callback`, as for bookings.
+- **Privacy.** `handoffs` stores emails and free text. `get_properties` can't read it, because its authorizer only allows the `properties` table.
+- **Email in the state.** A successful handoff saves the email like a booking, so the agent doesn't ask for it again in the session. The state has a single `email` key, so the latest one wins.
 
 ## 5. Data model
 
@@ -225,7 +254,7 @@ PYTHONPATH=. adk eval realty_agent evals/realty.evalset.json --config_file_path 
 | Context Recall (`context_recall`) | ours, LLM judge | The tool outputs cover the claims of the reference answer. |
 | Context Precision (`context_precision`) | ours, LLM judge | The retrieved rows are relevant to the question. |
 
-- Everything runs inside ADK's evaluation framework, with no external libraries such as RAGAS. ROUGE (`response_match_score`) was dropped because it measures literal word overlap.
+- Everything runs inside ADK's evaluation framework, with no external libraries such as RAGAS.
 - The judge is `gpt-4o-mini` through `FuelIXLlm` (see 4.2). `PYTHONPATH=.` is needed so `adk eval` can import `realty_agent.eval_metrics`.
 - Traps: a metric that couldn't run shows `NOT_EVALUATED` while the summary still says "passed"; Fuel iX may answer `429` after several runs in a row; the model is not deterministic. Details in `.claude/rules/evaluation.md`.
 
@@ -237,16 +266,19 @@ PYTHONPATH=. adk eval realty_agent evals/realty.evalset.json --config_file_path 
 | Database behind an MCP server | Local Python tools | Learn MCP; clean process boundary with a small, typed surface. |
 | Contact data on the booking | `leads` table + registration | Booking only needs name, email and phone; one less flow and table. |
 | `get_properties(sql)` (text-to-SQL) | Typed `search_properties(...)` + `get_property(id)` | Filters are combinable and vary per question. Safety comes from the authorizer, not the model. |
-| RAG-style metrics with an LLM judge | ROUGE | Correct answers with other words failed ROUGE on every case. |
+| LLM-judged metrics (Faithfulness, Context Recall, Context Precision) | Literal text comparison of answers | A correct answer phrased differently fails a literal comparison. |
 | UTC storage, local validation | Local time everywhere | The model sends ISO timestamps with `Z`; one unambiguous format in the database. |
 | Instruction as a function | Static string | Needs today's date and the session's email on every call. |
 | Agency summary read from the `.txt` | Hard-coded summary | Single source of truth; no drift. |
 | Email reused from the session state | Rely on the chat history | Checked live: with only the history the model asked again. The state is written by code, only after a successful booking. |
 | Separate `handoffs` table for escalation | Notify in real time | Simple queue; enough for a learning project. |
+| Offer the advisor and wait for a yes | Create the handoff as soon as the agent doesn't know | Avoids tickets the visitor didn't ask for. |
+| `handoff_to_human` | `handoff_to_agent` | ADK already has `transfer_to_agent` (agent-to-agent); the name says it's a person. |
+| Numbered, prohibitive `<handoff>` rules | Short, soft guidance | The small model invented answers and skipped tools with the soft version. |
 
 ## 10. Limitations and next steps
 
-- **Phase 7**: `handoff_to_agent` and the instruction rule to offer a human advisor are not implemented yet. There is also no way yet to move a handoff from `open` to `closed`.
+- **Handoffs are a queue nobody reads yet**: there is no notification, and no way to move a handoff from `open` to `closed`.
 - `FuelIXLlm` doesn't retry on `429` or `5xx`.
 - The model can still show property UUIDs.
 - `ignore_args: true` is global in the eval config, so no case checks tool arguments (for example the `email`).

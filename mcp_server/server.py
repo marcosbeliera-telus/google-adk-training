@@ -7,7 +7,7 @@ If logging is ever needed, it must go to stderr instead.
 
 Phase 4: get_properties (read-only text-to-SQL, restricted to the properties table).
 Phase 6: book_visit, get_booking_details (server-side validations).
-Phase 7: handoff_to_agent.
+Phase 7: handoff_to_human (logs a question for a human advisor).
 """
 
 import sqlite3
@@ -20,6 +20,7 @@ from mcp.server.mcpserver import MCPServer
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "realty.db"
 SEARCH_RESULTS_LIMIT = 10
+MAX_QUESTION_LENGTH = 1000
 
 # Visits are stored in UTC, but the agency's hours are in its own local time.
 AGENCY_TIMEZONE = ZoneInfo("America/Argentina/Buenos_Aires")
@@ -307,6 +308,62 @@ def book_visit(
           "visit_datetime": visit_datetime,
           "visit_datetime_local": _to_local(visit_datetime),
       },
+  }
+
+# =========================== - ===========================
+
+@mcp.tool()
+def handoff_to_human(email: str, question: str) -> dict:
+  """Passes a visitor's question to a human advisor of the agency.
+
+  Use this only after you offered a human advisor and the visitor said yes.
+  It is for questions about the agency, its properties or visits that
+  get_agency_info and get_properties couldn't answer. Never use it for
+  off-topic questions (weather, jokes, general knowledge).
+
+  Args:
+    email: The visitor's email, where the advisor will contact them.
+    question: The visitor's question, in their own words.
+
+  Returns:
+    Dict with status "success", the "handoff" (id, email, question, status)
+    and a "message" to relay to the visitor, or status "error" and a message
+    if the question is empty or too long.
+  """
+  question = question.strip()
+  if not question:
+    return {"status": "error", "message": "The question is empty; ask the visitor what they need."}
+  if len(question) > MAX_QUESTION_LENGTH:
+    return {"status": "error", "message": f"The question is too long (max {MAX_QUESTION_LENGTH} characters); summarize it."}
+
+  email = email.strip()
+  conn = _read_write_connection()
+  try:
+    # The model sometimes repeats an identical call; reuse the open handoff
+    # instead of logging the same question twice.
+    row = conn.execute(
+        """
+        SELECT id FROM handoffs
+        WHERE lower(email) = lower(?) AND question = ? AND status = 'open'
+        """,
+        (email, question),
+    ).fetchone()
+    if row is None:
+      handoff_id = str(uuid.uuid4())
+      conn.execute(
+          "INSERT INTO handoffs (id, email, question) VALUES (?, ?, ?)",
+          (handoff_id, email, question),
+      )
+      conn.commit()
+    else:
+      handoff_id = row["id"]
+  finally:
+    conn.close()
+
+  return {
+      "status": "success",
+      "handoff": {"id": handoff_id, "email": email, "question": question, "status": "open"},
+      "message": f"An advisor will contact the visitor at {email}.",
   }
 
 # =========================== - ===========================

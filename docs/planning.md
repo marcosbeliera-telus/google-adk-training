@@ -73,7 +73,7 @@ Log of the steps done so far. The full detail of each decision lives in the sess
 ## 12) Properties search and evaluation metrics
 - `search_properties` and `get_property` were replaced by `get_properties(sql)`: the LLM writes a `SELECT`. Guardrails live in the server: a read-only connection, a SQLite authorizer that only allows reading the `properties` table (`bookings` holds personal data), and a 10-row cap. The agent instruction (XML sections) tells it to list properties neatly without ids and to book with `book_visit`.
 - `seed.py` now uses `random.seed(42)` so evalset references are stable.
-- ROUGE (`response_match_score`) was dropped. `evals/test_config.json` uses `tool_trajectory_avg_score` (args ignored, since the SQL varies), `hallucinations_v1` (Faithfulness), and our own `context_recall` / `context_precision` (`realty_agent/eval_metrics.py`). The judge is `gpt-4o-mini` through `FuelIXLlm`, registered in ADK's `LLMRegistry` as `fuelix:<model>`. Run with `PYTHONPATH=.`.
+- `evals/test_config.json` uses `tool_trajectory_avg_score` (args ignored, since the SQL varies), `hallucinations_v1` (Faithfulness), and our own `context_recall` / `context_precision` (`realty_agent/eval_metrics.py`). The judge is `gpt-4o-mini` through `FuelIXLlm`, registered in ADK's `LLMRegistry` as `fuelix:<model>`. Run with `PYTHONPATH=.`.
 
 ## 13) Visit timestamps in UTC
 - `bookings.visit_datetime` is a `TIMESTAMP` in UTC (`YYYY-MM-DDTHH:MM:SSZ`). Business hours are checked in Buenos Aires time; tools also return `visit_datetime_local` for the agent to show.
@@ -91,5 +91,13 @@ Log of the steps done so far. The full detail of each decision lives in the sess
 - `build_instruction` reads `state["email"]` (written by the `after_tool_callback` after a successful `book_visit`) and adds a `<visitor>` block. ADK does not substitute `{email?}` when the instruction is a function, so the state is read directly.
 - Checked live: after booking, "What are the details of my visit?" calls `get_booking_details` with the saved email without asking; a new session asks for it.
 
+## 17) Phase 7 closed: handoff to a human
+- New MCP tool `handoff_to_human(email, question)` (renamed from the planned `handoff_to_agent`, because ADK already has a built-in `transfer_to_agent` that hands off to another AI agent). It inserts an `open` row in `handoffs`, validates the question (not empty, at most 1000 characters) and is idempotent for an identical open question.
+- Callbacks: the email of `handoff_to_human` is validated like the booking ones, and a successful handoff saves the email in the state. `args.get("email") or ""` also covers a `null` email from the model.
+- Instruction: new `<handoff>` section. The agent calls the tools first, answers only from their output, says "I don't have that information" and offers a human advisor, and calls the tool only after a yes. Off-topic questions are declined without a handoff.
+- Lesson: the first, softer wording failed twice with `gpt-4o-mini`. It invented that the agency "does not accept cryptocurrency" and it denied offering mortgage advice without consulting the tool. Numbered, prohibitive rules fixed both.
+- Checked live: crypto → offer → yes → handoff; with the email already in the state it doesn't ask again; mortgage answered from the knowledge base; weather declined; "no thanks" creates nothing.
+- Handoff eval cases are part of Phase 8.
+
 ## Current status
-Phases 0 to 6 done; target queries 1 to 4 work. Next: Phase 7 (handoff).
+Phases 0 to 7 done; all 5 target queries work. Next: Phase 8 (evaluation: cases for booking and handoff).

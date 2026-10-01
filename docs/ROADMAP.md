@@ -1,9 +1,9 @@
 # Roadmap: Realty Agent
 
 Each phase has: **goal → concepts → steps → checkpoint ✅**. Claude implements each step and Marcos approves it before moving on.
-The data model, tools and business rules are in the [README](README.md).
+The data model, tools and business rules are in the [README](../README.md).
 
-**Current phase: 7**
+**Current phase: 8**
 
 ## Target queries
 The project is done when the agent can handle these 5 queries (same list as "How to use it" in the README):
@@ -14,7 +14,7 @@ The project is done when the agent can handle these 5 queries (same list as "How
 | 2 | *What properties do you have in Palermo?* → lists properties in that area | 5 ✅ |
 | 3 | *Book a visit to that property for next Monday at 11:00.* → asks for name, email and phone | 6 ✅ |
 | 4 | *What are the details of my visit?* → asks for the email, only if it matches a booking | 6 ✅ |
-| 5 | *Can I pay with crypto?* → not in the knowledge base, hands off to a human advisor | 7 |
+| 5 | *Can I pay with crypto?* → not in the knowledge base, hands off to a human advisor | 7 ✅ |
 
 ---
 
@@ -93,9 +93,10 @@ The project is done when the agent can handle these 5 queries (same list as "How
 - **Goal**: don't let the agent guess when it doesn't know the answer.
 - **Concepts**: `before_tool_callback` reuse, deciding when an LLM should escalate instead of answering.
 - **Steps**:
-  - [ ] Add `handoff_to_agent(email, question)` to the MCP server: inserts a row into `handoffs` with status `open`.
-  - [ ] Adjust the `instruction` so the agent offers a human advisor and calls `handoff_to_agent` when the question isn't in the knowledge base or the database.
-- ✅ "Can I pay with crypto?" makes the agent ask for an email and call `handoff_to_agent`.
+  - [x] Add `handoff_to_human(email, question)` to the MCP server: inserts a row into `handoffs` with status `open` (idempotent for an identical open question; the tool is named `..._to_human` so it isn't confused with ADK's built-in `transfer_to_agent`).
+  - [x] Validate the email of `handoff_to_human` in the `before_tool_callback`, and save it in the state after a successful handoff (as after a booking).
+  - [x] Add a `<handoff>` section to the `instruction`: always call the tools first, answer only from their output, offer a human advisor when the answer isn't there, call `handoff_to_human` only after the visitor says yes, and decline off-topic questions without a handoff.
+- ✅ "Can I pay with crypto?" makes the agent offer an advisor and, after a yes, call `handoff_to_human`.
 - 🤔 How would the agent know a `handoffs` row was ever answered?
 
 ## Phase 8: Evaluation

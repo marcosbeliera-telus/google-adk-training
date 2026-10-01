@@ -22,7 +22,7 @@ Open `http://localhost:8000`, pick `realty_agent` in the dropdown and try these 
 | 2 | *What properties do you have in Palermo?* | The LLM writes a read-only `SELECT` (`get_properties`) and lists the matching properties. | ✅ |
 | 3 | *Book a visit to that property for next Monday at 11:00.* | Asks for your name, email and phone. A `before_tool_callback` checks the email format, then `book_visit` saves the booking and your email is kept in the session state. | ✅ |
 | 4 | *What are the details of my visit?* | Asks for your email (unless it's already in the session state), then `get_booking_details(email)` looks it up. If no booking matches, the agent reveals nothing. Try it with `ana.garcia@example.com`. | ✅ |
-| 5 | *Can I pay with crypto?* | Not in the knowledge base, so the agent offers a human advisor, asks for your email and calls `handoff_to_agent`. | 🚧 In dev |
+| 5 | *Can I pay with crypto?* | Not in the knowledge base, so the agent offers a human advisor. If you accept, it asks for your email (unless it already has it) and calls `handoff_to_human`. | ✅ |
 
 ## What it does
 
@@ -43,7 +43,7 @@ flowchart LR
     A --> CB{{Callbacks<br/>guardrails + state}}
     CB --> MCP[MCP Server<br/>MCPServer · stdio]
     MCP --> DB[(SQLite<br/>realty.db)]
-    MCP -->|handoff_to_agent| H[/Human advisor<br/>handoffs table/]
+    MCP -->|handoff_to_human| H[/Human advisor<br/>handoffs table/]
 ```
 
 - The **agent** decides which tool to use. The LLM is consumed through Fuel iX with `FuelIXLlm`, a custom connector (`realty_agent/fuelix_llm.py`, inherits from `BaseLlm`) that calls `/v1/chat/completions` directly.
@@ -51,7 +51,7 @@ flowchart LR
 - **Callbacks** enforce business rules before and after each tool call.
 
 The full end-to-end architecture, with every design consideration, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- **Handoff**: when the agent can't answer from the knowledge base or the database, `handoff_to_agent` logs the question in `handoffs` for a human advisor to pick up — it doesn't notify anyone in real time, it's just a queue.
+- **Handoff**: when the agent can't answer from the knowledge base or the database, the agent offers a human advisor, and only if the visitor accepts, `handoff_to_human` logs the question in `handoffs` for the advisor to pick up. It doesn't notify anyone in real time, it's just a queue.
 
 ## Data model
 
@@ -102,15 +102,15 @@ erDiagram
 | `get_properties(sql)` | MCP (text-to-SQL, read-only, `properties` table only) | read |
 | `book_visit(property_id, visit_datetime, first_name, last_name, email, phone)` | MCP | write |
 | `get_booking_details(email)` | MCP | read |
-| `handoff_to_agent(email, question)` | MCP | write |
+| `handoff_to_human(email, question)` | MCP | write |
 
 ## Business rules
 
-1. **Valid email first.** A `before_tool_callback` checks the email format before `book_visit`, `get_booking_details` or `handoff_to_agent` reach the database.
+1. **Valid email first.** A `before_tool_callback` checks the email format before `book_visit`, `get_booking_details` or `handoff_to_human` reach the database.
 2. **Your visits only.** `get_booking_details` returns data only for bookings that match the given email; otherwise the agent reveals nothing.
 3. **SQL is fenced in.** `get_properties` runs on a read-only connection with a SQLite authorizer that only allows `SELECT` on `properties`; other tables (visitors' data), `PRAGMA` and writes are refused by SQLite itself, and results are capped at 10 rows.
 4. **Valid visits**: the property must be `available`, the date must be in the future and within business hours (visits are stored in UTC, `YYYY-MM-DDTHH:MM:SSZ`; the hours are checked in Buenos Aires time), and no two visits can be booked for the same property at the same time.
-5. **Hand off instead of guessing.** If the answer isn't in the knowledge base or the database, the agent offers a human advisor and calls `handoff_to_agent`.
+5. **Hand off instead of guessing.** If the answer isn't in the knowledge base or the database, the agent says so, offers a human advisor and waits for a yes before calling `handoff_to_human`. It never answers from general knowledge, and it declines off-topic questions without a handoff.
 
 ## Stack
 
@@ -148,4 +148,4 @@ Metrics (LLM judges use `gpt-4o-mini` through Fuel iX):
 
 ## Roadmap
 
-The step-by-step plan is in [ROADMAP.md](ROADMAP.md).
+The step-by-step plan is in [docs/ROADMAP.md](docs/ROADMAP.md).
