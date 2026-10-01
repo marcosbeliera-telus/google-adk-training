@@ -49,6 +49,8 @@ flowchart LR
 - The **agent** decides which tool to use. The LLM is consumed through Fuel iX with `FuelIXLlm`, a custom connector (`realty_agent/fuelix_llm.py`, inherits from `BaseLlm`) that calls `/v1/chat/completions` directly.
 - The **MCP server** is the only access point to the database.
 - **Callbacks** enforce business rules before and after each tool call.
+
+The full end-to-end architecture, with every design consideration, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Handoff**: when the agent can't answer from the knowledge base or the database, `handoff_to_agent` logs the question in `handoffs` for a human advisor to pick up — it doesn't notify anyone in real time, it's just a queue.
 
 ## Data model

@@ -1,0 +1,256 @@
+# Architecture
+
+How the Realty Agent works end to end, and why it is built this way. For the step-by-step plan see [ROADMAP.md](ROADMAP.md); for the chronological log see [planning.md](planning.md).
+
+## 1. Overview
+
+The Realty Agent is a customer-support chatbot for a fictional real estate agency in Buenos Aires, built with **Google ADK** as a learning project. The project is done when the agent handles these 5 queries:
+
+| # | Query | How it's answered | Status |
+|---|---|---|---|
+| 1 | *What time do you open on Saturdays?* | `get_agency_info` (knowledge base) | ✅ |
+| 2 | *What properties do you have in Palermo?* | `get_properties` (text-to-SQL over MCP) | ✅ |
+| 3 | *Book a visit to that property for next Monday at 11:00.* | `book_visit` (MCP) | ✅ |
+| 4 | *What are the details of my visit?* | `get_booking_details` (MCP), email from the session state | ✅ |
+| 5 | *Can I pay with crypto?* | `handoff_to_agent` (MCP) | Planned (Phase 7) |
+
+**Stack**: Python 3.12, `google-adk`, `mcp` 2.x, SQLite, and `gpt-4o-mini` reached through **Fuel iX** (an OpenAI-compatible gateway) with our own connector. No Gemini, no Vertex AI.
+
+## 2. Components
+
+```mermaid
+flowchart LR
+    U[Visitor] --> W[adk web<br/>dev UI]
+    W --> A[root_agent<br/>LlmAgent]
+    A -- build_instruction --> I[Instruction<br/>XML + agency + visitor + today]
+    A <--> M[FuelIXLlm<br/>BaseLlm connector]
+    M <--> F[(Fuel iX<br/>gpt-4o-mini)]
+    A --> CB{{Callbacks<br/>validate email / save email}}
+    CB --> T1[get_agency_info<br/>local tool]
+    T1 --> KB[(knowledge_base/<br/>agency_info.txt)]
+    I -. summary .-> KB
+    CB --> TS[MCPToolset]
+    TS -- stdio JSON-RPC --> S[mcp_server/server.py<br/>MCPServer subprocess]
+    S --> DB[(data/realty.db<br/>SQLite)]
+    W --> SS[(realty_agent/.adk/<br/>session.db)]
+```
+
+| Component | File | Role |
+|---|---|---|
+| Agent | `realty_agent/agent.py` | Defines `root_agent`, its instruction, tools and callbacks. `adk web` discovers it by the `root_agent` name. |
+| Model connector | `realty_agent/fuelix_llm.py` | `FuelIXLlm`, translates between ADK's Gemini-style types and the OpenAI chat format, and calls Fuel iX. |
+| Local tool | `realty_agent/tools.py` | `get_agency_info` (an ADK tool) and `load_agency_summary` (a plain helper for the instruction). |
+| Callbacks | `realty_agent/callbacks.py` | Guardrails and state handling around tool calls. |
+| MCP server | `mcp_server/server.py` | The only access point to the database. Runs as a subprocess. |
+| Database | `data/schema.sql`, `data/seed.py` | SQLite schema and a deterministic sample dataset. |
+| Knowledge base | `knowledge_base/agency_info.txt` | Agency facts: hours, contact, services, FAQ. |
+| Evaluation | `evals/`, `realty_agent/eval_metrics.py` | Evalset, metric config and two custom metrics. |
+
+## 3. Life of a request
+
+A booking turn, after the visitor has already seen a property list:
+
+```mermaid
+sequenceDiagram
+    actor V as Visitor
+    participant ADK as ADK runner
+    participant BI as build_instruction
+    participant LLM as FuelIXLlm → Fuel iX
+    participant BC as before_tool_callback
+    participant MCP as MCP server
+    participant AC as after_tool_callback
+
+    V->>ADK: "Book it for next Monday 15:00, I'm Marcos, marcos@x.com, +54 ..."
+    ADK->>BI: build the system prompt (reads session state)
+    BI-->>ADK: XML instruction + <agency> + <visitor>? + <today>
+    ADK->>LLM: history + instruction + tool declarations
+    LLM-->>ADK: function_call book_visit(property_id, "2026-10-05T18:00:00Z", ...)
+    ADK->>BC: validate_email_before_tool
+    BC-->>ADK: None (email ok) → run the tool
+    ADK->>MCP: tools/call book_visit
+    MCP-->>ADK: {"status": "success", "booking": {..., "visit_datetime_local": "2026-10-05 15:00"}}
+    ADK->>AC: save_email_after_tool
+    AC-->>ADK: state["email"] = "marcos@x.com"
+    ADK->>LLM: history + function_response
+    LLM-->>ADK: "Your visit is booked for Monday 5 Oct at 15:00 (Buenos Aires time)."
+    ADK-->>V: reply
+```
+
+Key points:
+- The model never touches the database. It only **asks** for a tool; ADK runs it, and every MCP tool runs in the server process.
+- Callbacks sit between the model's decision and the tool's execution, so business rules hold even if the model gets something wrong.
+- The instruction is rebuilt on **every** model call, so it always reflects the current state and date.
+
+## 4. Components in detail
+
+### 4.1 Agent and instruction (`realty_agent/agent.py`)
+
+`root_agent` is an `LlmAgent` with two tool sources (`get_agency_info` and the `MCPToolset`) and two callbacks. Its `instruction` is not a string but a function, `build_instruction(context)`, that returns:
+
+1. `INSTRUCTION`: static XML sections (`<role>`, `<style>`, `<properties>`, `<booking>`). They set the tone, the property list format (never show ids), the booking steps and the local-time→UTC rule.
+2. `<agency>`: a summary read from the knowledge base by `load_agency_summary()` (title, "ABOUT US", "AREAS WE COVER"). With it, the agent knows the agency's name and scope from the first message, and greets by name. Details still come from `get_agency_info`.
+3. `<visitor>`: only if `context.state["email"]` exists. It tells the model to reuse that email for `get_booking_details`.
+4. `<today>`: the current date and hour in Buenos Aires.
+
+Considerations:
+- **Why a function.** A string is evaluated once at import. The date and the visitor's email change, so they must be read on each call.
+- **`{email?}` doesn't work here.** ADK substitutes `{var}` placeholders from the state only for string instructions. For an instruction function it sets `bypass_state_injection=True`, so the state is read directly with `context.state.get("email")`.
+- **Prompt caching.** Provider caches work on the prompt prefix. The stable content comes first and the volatile blocks (`<visitor>`, `<today>`) go last. The time has hour granularity (`%H:00`), so `<today>` changes at most once per hour instead of every minute.
+- **No curly braces** in the instruction text, so it stays safe if it ever goes back to being a plain string.
+
+### 4.2 Model connector (`realty_agent/fuelix_llm.py`)
+
+ADK talks to models through `BaseLlm`. `FuelIXLlm` inherits from it and implements `generate_content_async`:
+
+- **Request**: ADK `Content` messages become OpenAI messages (`user`, `assistant` with `tool_calls`, `tool`), the system instruction becomes a `system` message, and ADK tool declarations become OpenAI `tools`.
+- **Response**: the first choice becomes an ADK `Content`. Text becomes a text part, and each `tool_call` becomes a `function_call` part. OpenAI `usage` is mapped to ADK's `usage_metadata`, so token counts show up in `adk web`.
+- **Transport**: one `httpx.AsyncClient` call per request, 30 s timeout, `raise_for_status()`. No streaming and no retries.
+- **Eval judge**: the class registers itself in ADK's `LLMRegistry` for model strings matching `fuelix:.*`, and reads `api_base`/`api_key` from the environment by default. That way ADK's LLM-judged metrics can build it from just `"fuelix:gpt-4o-mini"`. ADK passes that whole string as the model name, so the connector strips the `fuelix:` prefix before calling Fuel iX.
+
+**Why not `LiteLlm`.** ADK ships a `LiteLlm` wrapper that would work with Fuel iX. We built our own connector so the translation between both formats is visible and small: it's the core of how ADK works with non-Gemini models, which is what the project is meant to teach. It also avoided `litellm` and its large dependency tree, although the `google-adk[eval]` extra brings it back as a transitive dependency.
+
+### 4.3 Tools
+
+| Tool | Where | Access | Purpose |
+|---|---|---|---|
+| `get_agency_info()` | local (`tools.py`) | read | Whole knowledge base text. |
+| `get_properties(sql)` | MCP | read | Text-to-SQL over the `properties` table. |
+| `book_visit(property_id, visit_datetime, first_name, last_name, email, phone)` | MCP | write | Creates a booking after server-side validation. |
+| `get_booking_details(email)` | MCP | read | Visits booked with that email. |
+| `handoff_to_agent(email, question)` | MCP | write | Planned for Phase 7: logs a question for a human advisor. |
+
+Conventions:
+- **The docstring is the tool description.** ADK (or the MCP server) sends the signature, type hints and docstring to the model, and the model decides when to call the tool based on that text. Docstrings therefore say *when* to use the tool, not only what it does.
+- Every tool returns a `dict` with `status` (`"success"` or `"error"`) and either the data or a `message`. Business errors travel inside that dict, so the model can read them and react, for example by asking for another time.
+- **MCP response envelope.** MCP tool results reach ADK wrapped as `{"content": [{"type": "text", "text": "<json>"}], "isError": false}`. `isError` is always `false` for us, because our errors are business errors inside the JSON. Code that inspects MCP results (the `after_tool_callback`, the custom eval metrics) parses `content[0].text`.
+- **Discovery.** `agent.py` never names the MCP tools. `MCPToolset` launches the server and asks for its tool list (`tools/list`), so adding a `@mcp.tool()` function to `server.py` is enough.
+
+### 4.4 MCP server (`mcp_server/server.py`)
+
+- `MCPServer(name="realty-db")` from `mcp` 2.x (named `FastMCP` in 1.x), over the **stdio** transport. The agent launches it with `sys.executable` and an absolute path, because `adk web` may run from a different working directory.
+- **No `print()`**: stdout is the JSON-RPC channel, and any stray text corrupts the framing. Logging, if ever needed, goes to stderr.
+- Two connection helpers: `_read_only_connection()` (`mode=ro`) for reads, and `_read_write_connection()` for `book_visit`, which turns on `PRAGMA foreign_keys = ON`. That pragma is per connection, not stored in the file, so every write connection has to set it.
+- `book_visit` checks, in order: the timestamp (format, future, business hours), that the property exists and is `available`, and finally the insert. A slot clash is caught as `sqlite3.IntegrityError` from the `UNIQUE` constraint.
+
+**Why MCP at all.** It isn't technically required: the tools could be local Python functions. It was chosen to learn MCP, and it gives a clean boundary, since the database is reachable only through a separate process with a small, typed surface.
+
+### 4.5 Callbacks (`realty_agent/callbacks.py`)
+
+- **`validate_email_before_tool`** (`before_tool_callback`): for `book_visit` and `get_booking_details`, it checks the `email` argument against a simple pattern. If it is malformed, it returns an error dict. In ADK, a `before_tool_callback` that returns a dict **skips the tool**, and that dict becomes the tool's result. The model then asks the visitor for a valid email.
+- **`save_email_after_tool`** (`after_tool_callback`): after `book_visit`, it parses the MCP envelope and, only if `status` is `"success"`, stores `tool_context.state["email"]`. It returns `None`, so the original response is kept.
+- ADK passes callback arguments by name (`tool`, `args`, `tool_context`, `tool_response`). If the names don't match, it falls back to that canonical order by position.
+
+### 4.6 Knowledge base
+
+`knowledge_base/agency_info.txt` is the single source of truth for agency facts. It is used in two ways: in full by `get_agency_info` (hours, contact, FAQ, commissions), and in part by `load_agency_summary` for the `<agency>` block. The file is organized as blocks separated by a blank line, each starting with an uppercase heading. The summary parser relies on that layout.
+
+## 5. Data model
+
+```mermaid
+erDiagram
+    properties ||--o{ bookings : "is visited in"
+    properties {
+        text id PK "UUID"
+        text type "house | building | ph | land"
+        real price
+        text currency "USD"
+        real area_m2
+        int has_garage "0 | 1"
+        int rooms
+        text location
+        text status "available | reserved | sold"
+        text description
+        timestamp created_at "UTC"
+    }
+    bookings {
+        text id PK "UUID"
+        text property_id FK
+        text first_name
+        text last_name
+        text email
+        text phone
+        timestamp visit_datetime "UTC"
+        text status "scheduled | cancelled | done"
+        timestamp created_at "UTC"
+    }
+    handoffs {
+        text id PK "UUID"
+        text email
+        text question
+        text status "open | closed"
+        timestamp created_at "UTC"
+    }
+```
+
+Considerations:
+- **UUID primary keys** (generated with `uuid4`, stored as `TEXT`), not auto-increment integers, so ids can't be guessed.
+- **Enums and booleans** are simulated with `CHECK` constraints and `INTEGER 0/1`, because SQLite has neither type.
+- **No `leads` table.** The visitor's contact data lives on the booking itself. An earlier design had a registration step with a `leads` table, but it was dropped: booking only needs name, email and phone.
+- **`UNIQUE(property_id, visit_datetime)`** prevents double booking even under a race. The server's own check can't guarantee that alone.
+- **`handoffs`** stands alone: it's the queue of questions a human advisor has to answer.
+- **Indexes** on `bookings(email)` (lookups by email) and `properties(location)` (the most common filter).
+- **Deterministic seed.** `data/seed.py` rebuilds the database from scratch with `random.seed(42)`: 25 properties, a fixed booking for `ana.garcia@example.com` (so query 4 always has data) and a few random bookings. The same data on every run keeps the eval references valid. UUIDs still change, because they don't use `random`.
+
+## 6. Time handling
+
+- **Storage**: every timestamp (`visit_datetime`, `created_at` on all tables) is a `TIMESTAMP` in UTC, ISO 8601 `YYYY-MM-DDTHH:MM:SSZ`. SQLite stores it as text either way; the type and format document the intent.
+- **Validation in local time**: the agency's visit hours (Mon–Fri 9–18, Sat 10–13, on the hour) are in Buenos Aires time. `_validate_visit_datetime` parses the UTC value and converts it to `America/Argentina/Buenos_Aires` before checking the weekday and hour.
+- **Conversion by the model**: visitors speak local time. The instruction and the `book_visit` docstring tell the model to convert to UTC before calling (15:00 local → `T18:00:00Z`).
+- **Back to the visitor**: `book_visit` and `get_booking_details` also return `visit_datetime_local`, and the instruction says to show that, never the UTC value.
+- **Today's date**: the model doesn't know the current date. Without the `<today>` block it once turned "next Tuesday" into a date in 2023.
+
+## 7. Security and privacy
+
+- **Secrets**: the Fuel iX key lives in `.env` at the root, which is git-ignored. It is never printed, and checks are by format and length only.
+- **Text-to-SQL guardrails**, enforced by the server rather than by trusting the model:
+  1. read-only connection;
+  2. a SQLite **authorizer** (`_properties_only_authorizer`) that allows only `SELECT`, functions and reads of the `properties` table. Reading `bookings` (personal data), `sqlite_master`, `PRAGMA`, `ATTACH` or any write is refused by SQLite itself while compiling the statement;
+  3. the model's SQL is wrapped as `SELECT * FROM (<sql>) LIMIT 10`, which caps the output and breaks multi-statement payloads.
+- **Booking privacy**: `get_booking_details` returns only bookings whose email matches (case-insensitive), and an unknown email returns an error with no data. The email in the session state is per session: it only exists after a successful booking in that conversation.
+- **Defense in depth**: callbacks guard the model's calls, and the server re-validates everything (property status, time, slot). A wrong model decision can't create an invalid booking.
+- **Known gap**: the model sometimes shows a property's UUID despite the instruction. This is cosmetic, because a UUID gives no extra access. A fix is tracked in issue #24.
+
+## 8. Evaluation
+
+Run:
+
+```bash
+PYTHONPATH=. adk eval realty_agent evals/realty.evalset.json --config_file_path evals/test_config.json --print_detailed_results
+```
+
+| Metric | Source | What it checks |
+|---|---|---|
+| `tool_trajectory_avg_score` | ADK built-in | The right tools were called. Args are ignored (`ignore_args: true`) because the SQL varies per run. |
+| Faithfulness (`hallucinations_v1`) | ADK built-in, LLM judge | Each sentence of the answer is backed by the tool outputs. |
+| Context Recall (`context_recall`) | ours, LLM judge | The tool outputs cover the claims of the reference answer. |
+| Context Precision (`context_precision`) | ours, LLM judge | The retrieved rows are relevant to the question. |
+
+- Everything runs inside ADK's evaluation framework, with no external libraries such as RAGAS. ROUGE (`response_match_score`) was dropped because it measures literal word overlap.
+- The judge is `gpt-4o-mini` through `FuelIXLlm` (see 4.2). `PYTHONPATH=.` is needed so `adk eval` can import `realty_agent.eval_metrics`.
+- Traps: a metric that couldn't run shows `NOT_EVALUATED` while the summary still says "passed"; Fuel iX may answer `429` after several runs in a row; the model is not deterministic. Details in `.claude/rules/evaluation.md`.
+
+## 9. Key decisions
+
+| Decision | Alternatives considered | Why |
+|---|---|---|
+| Own `FuelIXLlm` connector | `LiteLlm` | Makes ADK's model interface visible and small; fewer dependencies. |
+| Database behind an MCP server | Local Python tools | Learn MCP; clean process boundary with a small, typed surface. |
+| Contact data on the booking | `leads` table + registration | Booking only needs name, email and phone; one less flow and table. |
+| `get_properties(sql)` (text-to-SQL) | Typed `search_properties(...)` + `get_property(id)` | Filters are combinable and vary per question. Safety comes from the authorizer, not the model. |
+| RAG-style metrics with an LLM judge | ROUGE | Correct answers with other words failed ROUGE on every case. |
+| UTC storage, local validation | Local time everywhere | The model sends ISO timestamps with `Z`; one unambiguous format in the database. |
+| Instruction as a function | Static string | Needs today's date and the session's email on every call. |
+| Agency summary read from the `.txt` | Hard-coded summary | Single source of truth; no drift. |
+| Email reused from the session state | Rely on the chat history | Checked live: with only the history the model asked again. The state is written by code, only after a successful booking. |
+| Separate `handoffs` table for escalation | Notify in real time | Simple queue; enough for a learning project. |
+
+## 10. Limitations and next steps
+
+- **Phase 7**: `handoff_to_agent` and the instruction rule to offer a human advisor are not implemented yet. There is also no way yet to move a handoff from `open` to `closed`.
+- `FuelIXLlm` doesn't retry on `429` or `5xx`.
+- The model can still show property UUIDs.
+- `ignore_args: true` is global in the eval config, so no case checks tool arguments (for example the `email`).
+- A single agent: the multi-agent split (receptionist, search, booking) is an optional extra in Phase 9.
+- `adk web` is a development UI; there is no production deployment yet (`adk deploy cloud_run` is listed as an extra).
+
+Postponed ideas are tracked in GitHub issue #24; the remaining phases are in [ROADMAP.md](ROADMAP.md).
