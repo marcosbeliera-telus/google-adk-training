@@ -139,14 +139,22 @@ The project is done when the agent can handle these 7 queries (same list as "How
 - ✅ After a handoff, the `handoffs` row contains the question and a summary of the conversation.
 - 🤔 Should the model write the summary, or should the code build it from the session events?
 
-## Phase 11: Automatic visit reminder email
-- **Goal**: send the visitor an email with the confirmed visit's details one day before the visit.
-- **Concepts**: scheduled jobs outside the agent, sending email, time zones (visits are stored in UTC).
+## Phase 11: Visit confirmation email
+- **Goal**: as soon as a visit is booked, send the visitor one email that reminds them of it, with the visit's date and time. (This phase was first a scheduled reminder one day before; the scope changed: no scheduler and no new database columns.)
+- **Concepts**: sending email with SMTP (`smtplib`), side effects inside an MCP tool, failing without breaking the main action, secrets in `.env`, time zones (visits are stored in UTC, the email shows local time).
+- **Decisions**:
+  - The email is sent inside `book_visit`, right after the booking row is inserted, to the email the visitor gave. A failed booking (property not available, slot taken, outside hours) sends nothing, so there is exactly one email per booking.
+  - The date and time in the email are in Buenos Aires time, the same conversion `book_visit` already returns as `visit_datetime_local`.
+  - The template is in English and includes the property's type and location.
+  - If SMTP fails or is not configured, the booking is still saved; the error is logged to stderr (a stdio MCP server can't use `print()`) and the tool reports `email_sent: false`.
+  - SMTP settings come from `.env`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`.
 - **Steps**:
-  - [ ] Decide how to send email and how to schedule it (design decision: discuss before implementing).
-  - [ ] Implement the reminder job and mark each booking as reminded, so it is sent once.
-- ✅ A booking for tomorrow produces exactly one reminder email with the local date and time.
-- 🤔 What happens if the visit is cancelled after the reminder is scheduled?
+  - [x] Decide how to send the email and when (SMTP, from the tool, one per new booking).
+  - [x] Write `mcp_server/mailer.py` with the template and `send_visit_email`.
+  - [x] Call it from `book_visit` after a successful insert, and make the `SMTP_*` variables reach the MCP subprocess.
+  - [x] Test with an SMTP server and document the variables in the README. Tested with Mailpit (local test inbox); a real provider such as Resend is left for later and only needs the `SMTP_*` variables changed.
+- ✅ Booking a visit produces exactly one email with the local date and time, and a failing SMTP never loses the booking.
+- 🤔 Why should an email failure not undo the booking? What would a cancelled visit need?
 
 ## Phase 12: Extras (optional)
 - [ ] Multi-agent: a receptionist that delegates to a `property_search_agent` and a `booking_agent`.

@@ -32,6 +32,9 @@ realty_db_toolset = MCPToolset(
         server_params=StdioServerParameters(
             command=sys.executable, # my path
             args=[str(MCP_SERVER_PATH)],
+            # The MCP client only passes a few safe variables (PATH, HOME...) to the
+            # subprocess, so the SMTP settings for the visit email are passed explicitly.
+            env={name: value for name, value in os.environ.items() if name.startswith("SMTP_")},
         ),
     ),
 )

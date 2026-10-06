@@ -10,9 +10,13 @@ Customer-support chatbot for a real estate agency, built with **[Google Agent De
 python3.12 -m venv .venv && source .venv/bin/activate  # create and activate the environment
 pip install -r requirements.txt                        # install dependencies
 # create .env at the project root with FUELIX_API_KEY, FUELIX_BASE_URL and FUELIX_MODEL
+# (optional) add SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_USER and SMTP_PASSWORD for the visit email
 python data/seed.py                                     # create and seed data/realty.db
+mailpit                                                 # (optional, other terminal) test inbox at http://localhost:8025
 adk web                                                 # start the ADK dev UI
 ```
+
+**Visit confirmation email.** Booking a visit sends the visitor one email with the date and time (Buenos Aires time). It needs an SMTP server. For development use [Mailpit](https://mailpit.axllent.org) (`brew install mailpit`), which catches the emails in a web inbox instead of sending them: set `SMTP_HOST=localhost`, `SMTP_PORT=1025` and `SMTP_FROM` (no user or password). A real provider (Resend, Gmail) only changes those variables. If SMTP isn't set or fails, the booking is still saved and the agent doesn't mention an email. The text is in `mcp_server/email_templates.py`. Restart `adk web` after changing `.env`.
 
 Open `http://localhost:8000`, pick `realty_agent` in the dropdown and try these queries in order:
 
@@ -30,7 +34,7 @@ Open `http://localhost:8000`, pick `realty_agent` in the dropdown and try these 
 
 - 🏠 **Browse available properties**: filters by type, area, price, rooms or garage.
 - ℹ️ **Answer questions about the agency**: hours, address, services and FAQs.
-- 📅 **Book a visit** to a property with just your name, email and phone, and look up your visit later by email.
+- 📅 **Book a visit** to a property with just your name, email and phone, and look up your visit later by email. You get a confirmation email with the date and time.
 - 🙋 **Hand off to a human advisor** when the agent can't answer a question.
 - 🛡️ **Guardrails**: detects prompt-injection attempts and refuses them, and offers a human advisor on complaints or legal topics.
 
@@ -125,11 +129,11 @@ Python 3.11+ · `venv` + `pip` · `google-adk` · `mcp` (MCPServer) · `httpx` �
 
 ```
 ├── realty_agent/      # ADK agent: agent.py, prompts.py, tools.py, callbacks.py, fuelix_llm.py, eval_metrics.py
-├── mcp_server/        # MCP server (server.py)
+├── mcp_server/        # MCP server (server.py), visit email (mailer.py, email_templates.py)
 ├── data/              # schema.sql, seed.py, realty.db
 ├── knowledge_base/    # agency_info.txt
 ├── evals/             # test_config.json (metrics and thresholds for adk eval)
-└── .env               # FUELIX_API_KEY, FUELIX_BASE_URL, FUELIX_MODEL
+└── .env               # FUELIX_API_KEY, FUELIX_BASE_URL, FUELIX_MODEL, SMTP_* (optional)
 ```
 
 ## Evaluation

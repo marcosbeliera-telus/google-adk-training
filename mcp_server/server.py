@@ -18,6 +18,8 @@ from zoneinfo import ZoneInfo
 
 from mcp.server.mcpserver import MCPServer
 
+from mailer import send_visit_email
+
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "realty.db"
 SEARCH_RESULTS_LIMIT = 10
 MAX_QUESTION_LENGTH = 1000
@@ -264,8 +266,9 @@ def book_visit(
     phone: Visitor's phone number.
 
   Returns:
-    Dict with status "success" and the created booking, or status
-    "error" and a message explaining why it was rejected.
+    Dict with status "success", the created booking and "email_sent" (True
+    if a confirmation email with the date and time went to the visitor), or
+    status "error" and a message explaining why it was rejected.
   """
   datetime_error = _validate_visit_datetime(visit_datetime)
   if datetime_error is not None:
@@ -274,7 +277,7 @@ def book_visit(
   conn = _read_write_connection()
   try:
     property_row = conn.execute(
-        "SELECT status FROM properties WHERE id = ?", (property_id,)
+        "SELECT status, type, location FROM properties WHERE id = ?", (property_id,)
     ).fetchone()
     if property_row is None:
       return {"status": "error", "message": f"No property found with id {property_id}."}
@@ -297,8 +300,15 @@ def book_visit(
   finally:
     conn.close()
 
+  # Only reached when the booking is saved. A mail failure never undoes it.
+  visit_datetime_local = _to_local(visit_datetime)
+  email_sent = send_visit_email(
+      email, first_name, property_row["type"], property_row["location"], visit_datetime_local
+  )
+
   return {
       "status": "success",
+      "email_sent": email_sent,
       "booking": {
           "id": booking_id,
           "property_id": property_id,
@@ -307,7 +317,7 @@ def book_visit(
           "email": email,
           "phone": phone,
           "visit_datetime": visit_datetime,
-          "visit_datetime_local": _to_local(visit_datetime),
+          "visit_datetime_local": visit_datetime_local,
       },
   }
 

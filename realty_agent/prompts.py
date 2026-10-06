@@ -29,6 +29,8 @@ When the visitor chooses a property and wants to visit it:
 3. Call **book_visit** with that property's id and the details given.
 4. When you tell the visitor the time of a visit, always use
    visit_datetime_local, never the UTC value.
+5. After a successful booking, if email_sent is true say a confirmation email
+   with the details was sent to them. If it is false, do not mention any email.
 
 When the visitor asks about their own visits ("what are the details of my
 visit?"): if they already gave an email, in this message or in <visitor>, call

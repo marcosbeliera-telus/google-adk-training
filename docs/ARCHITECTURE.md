@@ -46,6 +46,7 @@ flowchart LR
 | Prompts | Prompts | `realty_agent/prompts.py` | Every text the model reads (system prompt, classifier prompt, handoff-signal notices) and the fixed injection refusal. Constants only. |
 | Tools | Local tool | `realty_agent/tools.py` | `get_agency_info` (an ADK tool) and `load_agency_summary` (a plain helper for the instruction). |
 | Tools | MCP server | `mcp_server/server.py` | The only access point to the database. Runs as a subprocess. |
+| Tools | Email | `mcp_server/mailer.py`, `mcp_server/email_templates.py` | Sends the visit confirmation over SMTP from inside `book_visit`; the text is constants in `email_templates.py`. |
 | Guardrails | Callbacks | `realty_agent/callbacks.py` | Guardrails and state handling around model and tool calls. |
 | Data | Database | `data/schema.sql`, `data/seed.py` | SQLite schema and a deterministic sample dataset. |
 | Data | Knowledge base | `knowledge_base/agency_info.txt` | Agency facts: hours, contact, services, FAQ. |
@@ -140,6 +141,8 @@ Conventions:
 - **No `print()`**: stdout is the JSON-RPC channel, and any stray text corrupts the framing. Logging, if ever needed, goes to stderr.
 - Two connection helpers: `_read_only_connection()` (`mode=ro`) for reads, and `_read_write_connection()` for `book_visit`, which turns on `PRAGMA foreign_keys = ON`. That pragma is per connection, not stored in the file, so every write connection has to set it.
 - `book_visit` checks, in order: the timestamp (format, future, business hours), that the property exists and is `available`, and finally the insert. A slot clash is caught as `sqlite3.IntegrityError` from the `UNIQUE` constraint.
+- **Visit confirmation email.** After a successful insert, `book_visit` calls `send_visit_email` (`mailer.py`) with the visitor's name, the property's type and location, and the local time. It sends exactly one email per booking, and a rejected booking sends nothing. `smtplib` uses STARTTLS and login only when the server offers them, so the same code works with Mailpit in development (`localhost:1025`, no login) and with a real provider (only the `SMTP_*` variables change). It never raises: a failure is logged to stderr and `book_visit` returns `email_sent: false`, so a mail problem can't undo a saved booking. The agent mentions the email only when `email_sent` is true.
+- **Settings reach the subprocess through `env=`.** The MCP stdio client passes only a few safe variables (`PATH`, `HOME`...) to the subprocess, so `agent.py` copies every `SMTP_*` variable into `StdioServerParameters(env=...)`. Like the code, these settings are read when `adk web` starts.
 
 **Why MCP at all.** It isn't technically required: the tools could be local Python functions. It was chosen to learn MCP, and it gives a clean boundary, since the database is reachable only through a separate process with a small, typed surface.
 
@@ -299,12 +302,15 @@ PYTHONPATH=. adk eval realty_agent realty_agent/realty.evalset.json --config_fil
 | Guardrails | Fail open when the classifier breaks | Block the message | A 429 or a bad JSON must not take the chat down; the server still enforces the real limits. |
 | Guardrails | Complaint/legal signal in the state, rewritten every message | Prompt-only rules | Detected in code, so it doesn't depend on the small model noticing; rewriting avoids stale signals. |
 | Handoff | Separate `handoffs` table for escalation | Notify in real time | Simple queue; enough for a learning project. |
+| Email | SMTP (`smtplib`) sent from `book_visit` | Mailpit's HTTP API; a provider's HTTP API; a scheduled reminder job | SMTP is what every provider speaks, so only `.env` changes from Mailpit to production. No scheduler and no new column. A mail failure never undoes the booking. |
 | Handoff | Offer the advisor and wait for a yes | Create the handoff as soon as the agent doesn't know | Avoids tickets the visitor didn't ask for. |
 | Handoff | `handoff_to_human` | `handoff_to_agent` | ADK already has `transfer_to_agent` (agent-to-agent); the name says it's a person. |
 | Handoff | Numbered, prohibitive `<handoff>` rules | Short, soft guidance | The small model invented answers and skipped tools with the soft version. |
 | Evaluation | LLM-judged metrics (Faithfulness, Context Recall, Context Precision) | Literal text comparison of answers | A correct answer phrased differently fails a literal comparison. |
 
 ## 10. Limitations and next steps
+
+- **The visit email is sent once, at booking time**, without a retry or a record: there is no column saying it was sent, so a failed send is only visible in the MCP server's log. There is no reminder before the visit and no email on cancellation (cancelling isn't built yet).
 
 - **Handoffs are a queue nobody reads yet**: there is no notification, and no way to move a handoff from `open` to `closed`.
 - `FuelIXLlm` doesn't retry on `429` or `5xx`. The classifier adds one call per visitor message (about one second), which makes the `429` limit easier to hit, especially in `adk eval`. Possible improvement: retry with a short wait on a 429. It will not be added in this project.
