@@ -21,6 +21,7 @@ from mcp.server.mcpserver import MCPServer
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "realty.db"
 SEARCH_RESULTS_LIMIT = 10
 MAX_QUESTION_LENGTH = 1000
+MAX_SUMMARY_LENGTH = 1000
 
 # Visits are stored in UTC, but the agency's hours are in its own local time.
 AGENCY_TIMEZONE = ZoneInfo("America/Argentina/Buenos_Aires")
@@ -313,7 +314,7 @@ def book_visit(
 # =========================== - ===========================
 
 @mcp.tool()
-def handoff_to_human(email: str, question: str) -> dict:
+def handoff_to_human(email: str, question: str, summary: str) -> dict:
   """Passes a visitor's question to a human advisor of the agency.
 
   Use this only after you offered a human advisor and the visitor said yes.
@@ -324,20 +325,35 @@ def handoff_to_human(email: str, question: str) -> dict:
   Args:
     email: The visitor's email, where the advisor will contact them.
     question: The visitor's question, in their own words.
+    summary: A very short summary of the whole conversation so far (what the
+      visitor wanted, what you answered, why you couldn't help), written
+      for the advisor who will read it without seeing the chat.
 
   Returns:
-    Dict with status "success", the "handoff" (id, email, question, status)
-    and a "message" to relay to the visitor, or status "error" and a message
-    if the question is empty or too long.
+    Dict with status "success", the "handoff" (id, email, question, summary,
+    status) and a "message" to relay to the visitor, or status "error" and a
+    message if the question or the summary is empty or too long.
   """
   question = question.strip()
+
+  # Reject empty user's question
   if not question:
     return {"status": "error", "message": "The question is empty; ask the visitor what they need."}
+  # Reject long user's question
   if len(question) > MAX_QUESTION_LENGTH:
     return {"status": "error", "message": f"The question is too long (max {MAX_QUESTION_LENGTH} characters); summarize it."}
 
+  summary = summary.strip()
+  # Reject empty summaries
+  if not summary:
+    return {"status": "error", "message": "The summary is empty; write a short summary of the conversation."}
+  # Reject long summaries
+  if len(summary) > MAX_SUMMARY_LENGTH:
+    return {"status": "error", "message": f"The summary is too long (max {MAX_SUMMARY_LENGTH} characters); shorten it."}
+
   email = email.strip()
   conn = _read_write_connection()
+
   try:
     # The model sometimes repeats an identical call; reuse the open handoff
     # instead of logging the same question twice.
@@ -348,21 +364,23 @@ def handoff_to_human(email: str, question: str) -> dict:
         """,
         (email, question),
     ).fetchone()
+
     if row is None:
       handoff_id = str(uuid.uuid4())
       conn.execute(
-          "INSERT INTO handoffs (id, email, question) VALUES (?, ?, ?)",
-          (handoff_id, email, question),
+          "INSERT INTO handoffs (id, email, question, summary) VALUES (?, ?, ?, ?)",
+          (handoff_id, email, question, summary),
       )
       conn.commit()
     else:
       handoff_id = row["id"]
+
   finally:
     conn.close()
 
   return {
       "status": "success",
-      "handoff": {"id": handoff_id, "email": email, "question": question, "status": "open"},
+      "handoff": {"id": handoff_id, "email": email, "question": question, "summary": summary, "status": "open"},
       "message": f"An advisor will contact the visitor at {email}.",
   }
 

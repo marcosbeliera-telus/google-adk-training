@@ -219,5 +219,31 @@ class FuelIXLlm(BaseLlm):
 
 # =========================== - ===========================
 
+async def call_llm_model(prompt: str, model: str) -> str:
+  """Sends one prompt to a Fuel iX model and returns its text reply.
+
+  For our own calls outside the agent loop (classifier, eval judges). The agent
+  itself goes through ADK, which calls `FuelIXLlm.generate_content_async`.
+
+  Args:
+    prompt: The full text to send as a single user message.
+    model: Fuel iX model name, e.g. "gpt-4o-mini".
+
+  Returns:
+    The model's text reply, or an empty string if it had none.
+  """
+  llm = FuelIXLlm(model=model)
+  request = LlmRequest(
+      model=model,
+      contents=[types.Content(role="user", parts=[types.Part(text=prompt)])],
+  )
+  reply = ""
+  async for response in llm.generate_content_async(request):
+    if response.content and response.content.parts:
+      reply = "".join(part.text or "" for part in response.content.parts)
+  return reply
+
+# =========================== - ===========================
+
 # Lets ADK build this class from a model string such as "fuelix:gpt-4o-mini".
 LLMRegistry.register(FuelIXLlm)

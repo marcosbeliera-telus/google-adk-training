@@ -14,10 +14,9 @@ from google.adk.evaluation.eval_case import Invocation, get_all_tool_responses
 from google.adk.evaluation.eval_metrics import EvalMetric
 from google.adk.evaluation.evaluator import EvaluationResult, PerInvocationResult
 from google.adk.evaluation.llm_as_judge_utils import get_eval_status
-from google.adk.models.llm_request import LlmRequest
 from google.genai import types
 
-from .fuelix_llm import FuelIXLlm
+from .fuelix_llm import call_llm_model
 
 JUDGE_MODEL = "gpt-4o-mini"
 DEFAULT_THRESHOLD = 0.8
@@ -135,14 +134,7 @@ async def _ask_judge(prompt: str) -> dict:
   Returns:
     The parsed JSON object, or an empty dict if the reply had none.
   """
-  judge = FuelIXLlm(model=JUDGE_MODEL)
-  request = LlmRequest(
-      model=JUDGE_MODEL,
-      contents=[types.Content(role="user", parts=[types.Part(text=prompt)])],
-  )
-  reply = ""
-  async for response in judge.generate_content_async(request):
-    reply = _text(response.content)
+  reply = await call_llm_model(prompt, JUDGE_MODEL)
   match = re.search(r"\{.*\}", reply, re.DOTALL)
   return json.loads(match.group(0)) if match else {}
 

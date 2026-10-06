@@ -141,6 +141,51 @@ def seed_bookings(conn: sqlite3.Connection, property_ids: list[str]) -> None:
 
 # =========================== - ===========================
 
+def seed_handoffs(conn: sqlite3.Connection) -> None:
+  """Inserts three closed demo handoffs, as an advisor's already-answered queue.
+
+  Args:
+    conn: Open sqlite3 connection with foreign_keys enabled.
+  """
+  # Fixed rows (no random calls), so they don't change the properties generated above.
+  handoffs = [
+      (
+          "diego.lopez@example.com",
+          "Can I pay with crypto?",
+          "Visitor asked about paying with cryptocurrency, which is not in the knowledge base. "
+          "He accepted a human advisor.",
+          "2026-10-01T15:00:00Z",
+          "2026-10-01T18:30:00Z",
+      ),
+      (
+          "laura.fernandez@example.com",
+          "Do you offer mortgage advice?",
+          "Visitor was looking at properties in Palermo and asked about mortgage advice. "
+          "The agency info does not cover it; she accepted an advisor.",
+          "2026-10-02T13:20:00Z",
+          "2026-10-02T14:05:00Z",
+      ),
+      (
+          "sofia.perez@example.com",
+          "I want to file a complaint about a previous visit.",
+          "Visitor complained about how a previous visit was handled. "
+          "The agent offered an advisor and she accepted.",
+          "2026-10-03T16:45:00Z",
+          "2026-10-04T12:10:00Z",
+      ),
+  ]
+  for email, question, summary, created_at, last_updated_at in handoffs:
+    conn.execute(
+        """
+        INSERT INTO handoffs (id, email, question, summary, status,
+                              created_at, last_updated_at)
+        VALUES (?, ?, ?, ?, 'closed', ?, ?)
+        """,
+        (new_id(), email, question, summary, created_at, last_updated_at),
+    )
+
+# =========================== - ===========================
+
 def main() -> None:
   """Rebuilds realty.db from scratch with sample data."""
   # Fixed seed: same properties on every run, so eval references stay valid
@@ -155,6 +200,7 @@ def main() -> None:
     create_schema(conn)
     property_ids = seed_properties(conn)
     seed_bookings(conn, property_ids)
+    seed_handoffs(conn)
     conn.commit()
   finally:
     conn.close()
