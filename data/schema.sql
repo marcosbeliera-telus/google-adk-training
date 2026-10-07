@@ -17,7 +17,8 @@ CREATE TABLE properties (
   location    TEXT NOT NULL,
   status      TEXT NOT NULL DEFAULT 'available'
               CHECK (status IN ('available', 'reserved', 'sold')),
-  description TEXT,   -- UTC, ISO 8601: "YYYY-MM-DDTHH:MM:SSZ" (plain CURRENT_TIMESTAMP has no T or Z).
+  description TEXT,
+  -- UTC, ISO 8601: "YYYY-MM-DDTHH:MM:SSZ" (plain CURRENT_TIMESTAMP has no T or Z).
   created_at  TIMESTAMP NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
@@ -30,7 +31,8 @@ CREATE TABLE bookings (
   phone          TEXT NOT NULL,
   visit_datetime TIMESTAMP NOT NULL,   -- UTC, ISO 8601: "YYYY-MM-DDTHH:MM:SSZ". Business hours are checked in local time by the server.
   status         TEXT NOT NULL DEFAULT 'scheduled'
-                 CHECK (status IN ('scheduled', 'cancelled', 'done')),   -- UTC, ISO 8601, same format as visit_datetime.
+                 CHECK (status IN ('scheduled', 'cancelled', 'done')),
+  -- UTC, ISO 8601, same format as visit_datetime.
   created_at     TIMESTAMP NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   UNIQUE (property_id, visit_datetime)
 );
@@ -41,7 +43,7 @@ CREATE TABLE handoffs (
   question   TEXT NOT NULL,
   summary    TEXT, -- Summary of the conversation
   status     TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
-  created_at TIMESTAMP NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),   -- UTC, ISO 8601: "YYYY-MM-DDTHH:MM:SSZ".,
+  created_at TIMESTAMP NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),   -- UTC, ISO 8601: "YYYY-MM-DDTHH:MM:SSZ".
   last_updated_at TIMESTAMP NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 

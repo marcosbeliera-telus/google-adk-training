@@ -18,9 +18,15 @@ dashboard/
 │   ├── judges.py           Hallucination, Action Correctness, Resolution
 │   ├── evaluate.py         incremental run: judges what has no result yet
 │   └── summary.py          metrics from evals.db (no LLM calls)
-└── app.py        4. Streamlit UI: source selector, Evaluate button, live counters and latency,
-                     indicators, breakdown by group, filterable turn and session tables
+└── app.py        4. Streamlit UI (theme in ../.streamlit/config.toml)
 ```
+
+## What the app has
+- **Sidebar:** source selector (`seeded` or `sessions`), the Evaluate button and a "How to read this" note.
+- **Top, always visible:** live counters and latency (no judge needed), refreshed every 5 seconds.
+- **Overview tab:** three indicator cards with a traffic light, three charts (resolution by group, latency histogram with P50/P95/P99, hallucination buckets), three donuts (sessions by group, action verdicts, hallucination) and the table by group.
+- **Conversations tab:** filters by scenario group, hallucination range and action verdict, and three views: *Turns*, *Sessions* and *Chat* (a conversation read as a chat, with tool calls and the judge's verdict on each reply).
+- The traffic-light limits are constants at the top of `app.py`.
 
 ## Commands
 ```bash

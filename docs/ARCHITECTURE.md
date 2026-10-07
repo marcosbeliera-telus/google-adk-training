@@ -19,8 +19,6 @@ How the Realty Agent works end to end, and why it is built this way. For the ste
 - [6. Time handling](#6-time-handling)
 - [7. Security and privacy](#7-security-and-privacy)
 - [8. Evaluation](#8-evaluation)
-  - [8.1 `adk eval` (demonstration)](#81-adk-eval-demonstration)
-  - [8.2 Evaluation dashboard (`dashboard/`)](#82-evaluation-dashboard-dashboard)
 - [9. Key decisions](#9-key-decisions)
 - [10. Limitations and next steps](#10-limitations-and-next-steps)
 
@@ -72,8 +70,7 @@ flowchart LR
 | Guardrails | Callbacks | `realty_agent/callbacks.py` | Guardrails and state handling around model and tool calls. |
 | Data | Database | `data/schema.sql`, `data/seed.py` | SQLite schema and a deterministic sample dataset. |
 | Data | Knowledge base | `knowledge_base/agency_info.txt` | Agency facts: hours, contact, services, FAQ. |
-| Evaluation | `adk eval` demo | `evals/`, `realty_agent/realty.evalset.json` | Metric config and the two custom metrics (`evals/`), and the evalset (in `realty_agent/` because the `adk web` Eval tab only looks there). |
-| Evaluation | Dashboard | `dashboard/` | Seeds sample conversations, judges them with our own LLM judge, stores the results in `data/evals.db` and shows them in Streamlit (see 8.2). |
+| Evaluation | Dashboard | `dashboard/` | Seeds sample conversations, judges them with our own LLM judge, stores the results in `data/evals.db` and shows them in Streamlit (see section 8). |
 
 ## 3. Life of a request
 
@@ -260,6 +257,50 @@ erDiagram
     }
 ```
 
+**`properties`**
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | TEXT | primary key | UUID, generated in Python |
+| `type` | TEXT | not null; `house`, `building`, `ph` or `land` | |
+| `price` | REAL | not null; greater than 0 | |
+| `currency` | TEXT | not null; default `USD` | |
+| `area_m2` | REAL | not null; greater than 0 | |
+| `has_garage` | INTEGER | not null; default 0; `0` or `1` | boolean |
+| `rooms` | INTEGER | not null; 0 or more | |
+| `location` | TEXT | not null | neighborhood; indexed |
+| `status` | TEXT | not null; default `available`; `available`, `reserved` or `sold` | |
+| `description` | TEXT | nullable | |
+| `created_at` | TIMESTAMP | not null; default now | UTC, ISO 8601 |
+
+**`bookings`**
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | TEXT | primary key | UUID |
+| `property_id` | TEXT | not null; foreign key to `properties(id)` | |
+| `first_name` | TEXT | not null | |
+| `last_name` | TEXT | not null | |
+| `email` | TEXT | not null | indexed; identifies the visitor |
+| `phone` | TEXT | not null | |
+| `visit_datetime` | TIMESTAMP | not null | UTC, ISO 8601; hours are checked in Buenos Aires time |
+| `status` | TEXT | not null; default `scheduled`; `scheduled`, `cancelled` or `done` | |
+| `created_at` | TIMESTAMP | not null; default now | UTC, ISO 8601 |
+
+Also `UNIQUE (property_id, visit_datetime)`: a property can't have two visits at the same time.
+
+**`handoffs`**
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | TEXT | primary key | UUID |
+| `email` | TEXT | not null | the visitor's email |
+| `question` | TEXT | not null | what the agent couldn't answer |
+| `summary` | TEXT | nullable | conversation summary for the advisor |
+| `status` | TEXT | not null; default `open`; `open` or `closed` | |
+| `created_at` | TIMESTAMP | not null; default now | UTC, ISO 8601 |
+| `last_updated_at` | TIMESTAMP | not null; default now | UTC, ISO 8601 |
+
 Considerations:
 - **UUID primary keys** (generated with `uuid4`, stored as `TEXT`), not auto-increment integers, so ids can't be guessed.
 - **Enums and booleans** are simulated with `CHECK` constraints and `INTEGER 0/1`, because SQLite has neither type.
@@ -291,30 +332,7 @@ Considerations:
 
 ## 8. Evaluation
 
-Two layers: `adk eval` as a demonstration of ADK's own evaluation (8.1), and our own dashboard, which is the evaluation done properly (8.2).
-
-### 8.1 `adk eval` (demonstration)
-
-`adk eval` is here to show how ADK's evaluation works, not as the final evaluation: the Eval tab of `adk web` needs Gemini as its judge and it is not connected to this project. The evaluation done properly, with our own judge, is the dashboard in 8.2.
-
-Run:
-
-```bash
-PYTHONPATH=. adk eval realty_agent realty_agent/realty.evalset.json --config_file_path evals/test_config.json --print_detailed_results
-```
-
-| Metric | Source | What it checks |
-|---|---|---|
-| `tool_trajectory_avg_score` | ADK built-in | The right tools were called. Args are ignored (`ignore_args: true`) because the SQL varies per run. |
-| Faithfulness (`hallucinations_v1`) | ADK built-in, LLM judge | Each sentence of the answer is backed by the tool outputs. |
-| Context Recall (`context_recall`) | ours, LLM judge | The tool outputs cover the claims of the reference answer. |
-| Context Precision (`context_precision`) | ours, LLM judge | The retrieved rows are relevant to the question. |
-
-- Everything runs inside ADK's evaluation framework, with no external libraries such as RAGAS.
-- The judge is `gpt-4o-mini` through `FuelIXLlm` (see 4.2). `PYTHONPATH=.` is needed so `adk eval` can import `evals.eval_metrics`.
-- Traps: a metric that couldn't run shows `NOT_EVALUATED` while the summary still says "passed"; Fuel iX may answer `429` after several runs in a row; the model is not deterministic. Details in `.claude/rules/evaluation.md`.
-
-### 8.2 Evaluation dashboard (`dashboard/`)
+The agent is evaluated by the dashboard in `dashboard/`, with our own LLM judge. ADK's own `adk eval` is not part of the project: its default judge is Gemini, which isn't connected here.
 
 It judges whole conversations, not reference cases: what the agent really answered, which tools it called and how long it took.
 
@@ -352,7 +370,11 @@ flowchart LR
 
 **Seeded conversations.** `seed_sessions.py` plays 50 scripted scenarios in 8 groups through the **real** `root_agent` with an ADK `Runner`, so the replies are real and only the visitor is scripted. Isolation: it copies `realty.db` to a temporary file and sets `REALTY_DB_PATH`, and it blanks the `SMTP_*` variables (blank, not deleted, because `agent.py` calls `load_dotenv()` and would bring back a missing one). Session ids are `seed-001`...`seed-050`, so a rerun skips finished sessions and redoes the ones that failed.
 
-**The app.** The source selector (`seeded` or `sessions`), an Evaluate button with a progress bar, and indicators, a breakdown by scenario group, and a table of turns and one of sessions with the judge's reasons, filterable by group, hallucination range, action verdict and resolution. The counters and the latency live in an `st.fragment(run_every=5)`, so they follow a chat in `adk web` with no judge call.
+**The app** (`dashboard/app.py`, dark theme in `.streamlit/config.toml`, started with `streamlit run dashboard/app.py`):
+- **Sidebar:** the source selector (`seeded` or `sessions`), the Evaluate button (judges only what has no result yet, with a progress bar, and pressing it again retries the failed judgments) and a "How to read this" note.
+- **Always visible:** five counters (sessions, turns, waiting for the judge, latency P50/P95 and P99). They live in an `st.fragment(run_every=5)`, so they follow a chat in `adk web` with no judge call.
+- **Overview tab:** three cards for hallucination, action correctness and resolution rate, each with a traffic-light badge (on target, watch, needs work). The limits are constants at the top of `app.py` and are my choice, not a standard. Below them, three charts (how sessions ended by group, latency histogram with P50/P95/P99 marked, hallucination buckets), three donuts with percentages (share of sessions by group, action verdicts, hallucination) and the table by scenario group.
+- **Conversations tab:** filters (scenario group and action verdict as buttons, hallucination range as a slider) and three views. *Turns*: one row per turn with the judge's reasons. *Sessions*: one row per session with its number of turns, how it ended and why, with its own resolution filter. *Chat*: pick a session and read it as a chat, with the tools of each turn collapsible (the SQL the model wrote is shown as code), the verdict badges under each reply (action, hallucination, latency, guardrail) and the judge's reasons. It works even when nothing is judged yet.
 
 **What went wrong while building the judges** (useful when tuning them):
 - The judges first flagged correct replies: greetings counted as hallucinations, and statements that repeated the agent's own rules ("visits only on business days") were unsupported because the judge didn't see them. Fixes: `not_a_claim` for non-statements, the agent's rules and the agency file as sources, and earlier turns' tool outputs.
@@ -382,8 +404,7 @@ flowchart LR
 | Handoff | Offer the advisor and wait for a yes | Create the handoff as soon as the agent doesn't know | Avoids tickets the visitor didn't ask for. |
 | Handoff | `handoff_to_human` | `handoff_to_agent` | ADK already has `transfer_to_agent` (agent-to-agent); the name says it's a person. |
 | Handoff | Numbered, prohibitive `<handoff>` rules | Short, soft guidance | The small model invented answers and skipped tools with the soft version. |
-| Evaluation | LLM-judged metrics (Faithfulness, Context Recall, Context Precision) | Literal text comparison of answers | A correct answer phrased differently fails a literal comparison. |
-| Evaluation | Own dashboard that judges whole conversations | Only `adk eval` | `adk eval` needs Gemini as its judge and scores fixed reference cases; the dashboard judges what the agent really did, with our model, and keeps the reason of every score. |
+| Evaluation | Own dashboard that judges whole conversations | ADK's `adk eval` | `adk eval` needs Gemini as its judge and scores fixed reference cases; the dashboard judges what the agent really did, with our model, and keeps the reason of every score. |
 | Evaluation | Sample conversations from the real agent, visitor scripted | An LLM playing the visitor; faked replies | The metrics measure the real agent, and scripted visitors keep the inputs controlled and cheap. Run against a copy of the database. |
 | Evaluation | `handed_off` read from the tool results | Ask the judge | A handoff is a fact (`handoff_to_human` succeeded); a judge could only get it wrong. |
 | Evaluation | Hallucination score computed in code from the judge's labels | Ask the judge for a number | The labels can be audited statement by statement, and the arithmetic is exact. |
@@ -395,10 +416,9 @@ flowchart LR
 - **The visit email is sent once, at booking time**, without a retry or a record: there is no column saying it was sent, so a failed send is only visible in the MCP server's log. There is no reminder before the visit and no email on cancellation (cancelling isn't built yet).
 
 - **Handoffs are a queue nobody reads yet**: there is no notification, and no way to move a handoff from `open` to `closed`.
-- `FuelIXLlm` doesn't retry on `429` or `5xx`. The classifier adds one call per visitor message (about one second), which makes the `429` limit easier to hit, especially in `adk eval`. Possible improvement: retry with a short wait on a 429. It will not be added in this project.
-- The classifier can give false positives and false negatives, and an injected message stays in the chat history for later turns. No evalset case covers the guardrail yet.
+- `FuelIXLlm` doesn't retry on `429` or `5xx`. The classifier adds one call per visitor message (about one second), which makes the `429` limit easier to hit. Possible improvement: retry with a short wait on a 429. It will not be added in this project.
+- The classifier can give false positives and false negatives, and an injected message stays in the chat history for later turns.
 - The model can still show property UUIDs.
-- `ignore_args: true` is global in the eval config, so no case checks tool arguments (for example the `email`).
 - **The judge is the same model as the agent** (`gpt-4o-mini`), so the dashboard carries self-judging noise: the same turn can get a different verdict on another run (handoff turns flip the most). In a review of the flagged turns, most were judge errors and a few were real agent defects. A stronger judge model would be the first fix.
 - The action judge's rules are a hand-written copy of the agent's rules (`judge_prompts.py`), so they can drift when `prompts.py` changes.
 - The seeded metrics describe the agent on that mix of 50 scenarios, not on real traffic. Some scripted conversations end right after the agent offers an advisor, which makes them look unresolved.

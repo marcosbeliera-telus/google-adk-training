@@ -102,6 +102,8 @@ The project is done when the agent can handle these 7 queries (same list as "How
 - 🤔 How would the agent know a `handoffs` row was ever answered?
 
 ## Phase 8: Evaluation
+> **Local only.** The `adk eval` files (`evals/`, `realty_agent/realty.evalset.json`) are git-ignored: they are not part of the project's evaluation, which is the Phase 13 dashboard. They stay on this machine as a record of this phase.
+
 - **Goal**: show how ADK's evaluation works (`adk eval`) and measure the agent in a repeatable way. This phase is a **demonstration**: Gemini is not connected to ADK here, so the evaluation done properly, with our own judge, is the Streamlit dashboard of Phase 13.
 - **Concepts**: evalsets, `tool_trajectory_avg_score`, LLM-judged metrics (Faithfulness, Context Recall, Context Precision) and custom metrics, thresholds.
 - **Steps**:
@@ -177,7 +179,7 @@ The project is done when the agent can handle these 7 queries (same list as "How
   - [x] `dashboard/evaluation/judges.py`: Hallucination and Action Correctness per turn, using `FuelIXLlm` (prompts in `dashboard/evaluation/judge_prompts.py`).
   - [x] `dashboard/evaluation/judges.py`: Resolution per session (`handed_off` is read from the tool results; the judge decides `resolved` / `unresolved`).
   - [x] `dashboard/seed/seed_scenarios.py` and `dashboard/seed/seed_sessions.py`: play 50 scripted visitor scenarios (8 groups) through the real agent to create 50 sessions in `data/seeded_sessions.db` (isolated from `realty.db` with `REALTY_DB_PATH`, and with no emails sent), so the metrics have enough data.
-  - [x] `dashboard/app.py`: source selector, "Evaluate" button, KPI cards and a per-turn table with the judge's reasons. Evaluate only judges the turns and sessions that have no result yet; latency and counters need no judge, so they refresh on their own (`st.fragment`).
+  - [x] `dashboard/app.py`: dark theme (`.streamlit/config.toml`), a sidebar with the source selector and the Evaluate button, and two tabs. Overview: indicator cards with a traffic light, charts, donuts and the table by group. Conversations: filters, the turns and sessions tables and a chat viewer with the judge's verdict on each reply. Evaluate only judges the turns and sessions that have no result yet; latency and counters need no judge, so they refresh on their own (`st.fragment`).
   - [ ] Check each metric can drop, using a deliberately bad session.
 - ✅ `streamlit run dashboard/app.py` evaluates the saved sessions and the seeded ones, and stores the results in `data/evals.db`.
 - 🤔 Why keep the judge's reason next to every score?

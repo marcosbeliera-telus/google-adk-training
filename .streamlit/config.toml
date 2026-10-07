@@ -1,0 +1,14 @@
+# Theme of the evaluation dashboard (streamlit run dashboard/app.py).
+# Streamlit reads this file when it is started from the project root.
+[theme]
+base = "dark"
+primaryColor = "#8B7BFF"
+backgroundColor = "#0B0F19"
+secondaryBackgroundColor = "#131A2A"
+textColor = "#E6EAF2"
+borderColor = "#243049"
+baseRadius = "medium"
+font = "sans serif"
+greenColor = "#2DD4A0"
+orangeColor = "#F5A524"
+redColor = "#F4606C"
