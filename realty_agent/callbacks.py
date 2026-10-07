@@ -2,6 +2,7 @@ import json  # parses the MCP tool response and the classifier's JSON reply
 import logging  # warning when the injection classifier fails (fail open)
 import os  # reads FUELIX_MODEL, the model used as classifier
 import re  # email format check and extracting the JSON from the classifier reply
+import time  # epoch seconds stamped on every model response, for the latency metric
 from typing import Any, Optional  # type hints for callback arguments and optional returns
 
 from google.adk.agents.callback_context import CallbackContext  # before_model_callback context; its state saves handoff_signal
@@ -43,7 +44,7 @@ def validate_email_before_tool(tool: BaseTool, args: dict[str, Any], tool_contex
   if not EMAIL_PATTERN.match(email):
     return {
         "status": "error",
-        "message": f"'{email}' is not a valid email address. Ask the user for a valid one.",
+        "message": f"'{email}' is not a valid email address (the format must be name@example.com). Ask the user for a valid one.",
     }
   return None
 
@@ -62,6 +63,12 @@ def save_email_after_tool(tool: BaseTool, args: dict[str, Any], tool_context: An
     Always None, so the original tool response is kept untouched.
   """
   if tool.name not in EMAIL_SAVING_TOOLS:
+    return None
+
+  # When validate_email_before_tool blocked the call, the tool never ran: this is
+  # its plain error dict, not an MCP envelope. Returning None keeps it, so the
+  # model reads "not a valid email" and asks the visitor again.
+  if "content" not in tool_response:
     return None
 
   # MCP tools arrive wrapped as {"content": [{"type": "text", "text": "<json>"}]}.
@@ -140,7 +147,9 @@ async def detect_injection_before_model(callback_context: CallbackContext, llm_r
     # trace can tell this reply came from the guardrail and not from the model.
     return LlmResponse(
         content=types.Content(role="model", parts=[types.Part(text=INJECTION_NOTICE)]),
-        custom_metadata={"guardrail": "prompt_injection"},
+        # after_model_callback doesn't run when this callback answers, so the
+        # completion time is stamped here too.
+        custom_metadata={"guardrail": "prompt_injection", "completed_at": time.time()},
     )
 
   # Overwritten on every message (not only when set), so a signal from an
@@ -149,3 +158,22 @@ async def detect_injection_before_model(callback_context: CallbackContext, llm_r
   if callback_context.state.get("handoff_signal", "") != signal:
     callback_context.state["handoff_signal"] = signal
   return None
+
+# =========================== - ===========================
+
+def stamp_completion_after_model(callback_context: CallbackContext, llm_response: LlmResponse) -> Optional[LlmResponse]:
+  """Records when the model call finished, so the dashboard can measure latency.
+
+  ADK stamps a model event when the call starts, not when it ends, so the
+  event timestamps alone leave out the duration of the model call.
+
+  Args:
+    callback_context: ADK's context for the call (unused here).
+    llm_response: The response the model just returned.
+
+  Returns:
+    A copy of the response whose custom_metadata has "completed_at" (epoch
+    seconds); the text and tool calls are untouched.
+  """
+  metadata = (llm_response.custom_metadata or {}) | {"completed_at": time.time()}
+  return llm_response.model_copy(update={"custom_metadata": metadata})

@@ -16,7 +16,7 @@ from google.adk.evaluation.evaluator import EvaluationResult, PerInvocationResul
 from google.adk.evaluation.llm_as_judge_utils import get_eval_status
 from google.genai import types
 
-from .fuelix_llm import call_llm_model
+from realty_agent.fuelix_llm import call_llm_model
 
 JUDGE_MODEL = "gpt-4o-mini"
 DEFAULT_THRESHOLD = 0.8

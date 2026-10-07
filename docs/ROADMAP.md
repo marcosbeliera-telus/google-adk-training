@@ -3,7 +3,7 @@
 Each phase has: **goal → concepts → steps → checkpoint ✅**. Claude implements each step and Marcos approves it before moving on.
 The data model, tools and business rules are in the [README](../README.md).
 
-**Current phase: 11**
+**Current phase: 13** (phases 0 to 11 are done; phase 12 is optional)
 
 ## Target queries
 The project is done when the agent can handle these 7 queries (same list as "How to use it" in the README):
@@ -163,7 +163,7 @@ The project is done when the agent can handle these 7 queries (same list as "How
 - [ ] Deploy with `adk deploy cloud_run`.
 
 ## Phase 13: Evaluation dashboard (Streamlit)
-- **Goal**: the evaluation done properly (Phase 8 is only a demo of `adk eval`): judge real and evalset conversations with our own LLM and see the results in a dashboard, not just in `adk eval` tables.
+- **Goal**: the evaluation done properly (Phase 8 is only a demo of `adk eval`): judge real conversations and the seeded sample conversations with our own LLM and see the results in a dashboard, not just in `adk eval` tables.
 - **Concepts**: LLM-as-a-judge with custom prompts, reading ADK sessions (`SqliteSessionService`, events, `invocation_id`), latency percentiles, storing eval results over time.
 - **Metrics**:
   - **Hallucination** (per turn): share of the reply not supported by that turn's tool outputs.
@@ -171,13 +171,13 @@ The project is done when the agent can handle these 7 queries (same list as "How
   - **Resolution Rate** (per session): `resolved` / `handed_off` / `unresolved`.
   - **Latency P50 / P95 / P99** (per turn): from event timestamps, no judge.
 - **Steps**:
-  - [ ] Install `streamlit` and update `requirements.txt`.
-  - [ ] `dashboard/store.py`: create `data/evals.db` (`eval_runs`, `turn_results`, `session_results`).
-  - [ ] `dashboard/sources.py`: read `adk web` sessions from `realty_agent/.adk/session.db` as turns (user message, tool calls and results, reply, latency).
-  - [ ] `dashboard/judges.py`: Hallucination and Action Correctness per turn, using `FuelIXLlm`.
-  - [ ] `dashboard/judges.py`: Resolution per session.
-  - [ ] `dashboard/app.py`: source selector, "Evaluate" button, KPI cards and a per-turn table with the judge's reasons.
-  - [ ] `dashboard/sources.py`: evalset source (run the cases through the agent, then the same pipeline).
+  - [x] Install `streamlit` and update `requirements.txt`.
+  - [x] `dashboard/storage/store.py`: create `data/evals.db` (`eval_runs`, `turn_results`, `session_results`).
+  - [x] `dashboard/storage/sources.py`: read `adk web` sessions from `realty_agent/.adk/session.db` as turns (user message, tool calls and results, reply, latency). ADK stamps events when a model call starts, so an `after_model_callback` (`stamp_completion_after_model`) now records `completed_at`; sessions saved before it have `latency_exact = False`.
+  - [x] `dashboard/evaluation/judges.py`: Hallucination and Action Correctness per turn, using `FuelIXLlm` (prompts in `dashboard/evaluation/judge_prompts.py`).
+  - [x] `dashboard/evaluation/judges.py`: Resolution per session (`handed_off` is read from the tool results; the judge decides `resolved` / `unresolved`).
+  - [x] `dashboard/seed/seed_scenarios.py` and `dashboard/seed/seed_sessions.py`: play 50 scripted visitor scenarios (8 groups) through the real agent to create 50 sessions in `data/seeded_sessions.db` (isolated from `realty.db` with `REALTY_DB_PATH`, and with no emails sent), so the metrics have enough data.
+  - [x] `dashboard/app.py`: source selector, "Evaluate" button, KPI cards and a per-turn table with the judge's reasons. Evaluate only judges the turns and sessions that have no result yet; latency and counters need no judge, so they refresh on their own (`st.fragment`).
   - [ ] Check each metric can drop, using a deliberately bad session.
-- ✅ `streamlit run dashboard/app.py` evaluates the saved sessions and the evalset, and stores the results in `data/evals.db`.
+- ✅ `streamlit run dashboard/app.py` evaluates the saved sessions and the seeded ones, and stores the results in `data/evals.db`.
 - 🤔 Why keep the judge's reason next to every score?

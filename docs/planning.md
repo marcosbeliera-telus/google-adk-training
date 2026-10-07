@@ -73,7 +73,7 @@ Log of the steps done so far. The full detail of each decision lives in the sess
 ## 12) Properties search and evaluation metrics
 - `search_properties` and `get_property` were replaced by `get_properties(sql)`: the LLM writes a `SELECT`. Guardrails live in the server: a read-only connection, a SQLite authorizer that only allows reading the `properties` table (`bookings` holds personal data), and a 10-row cap. The agent instruction (XML sections) tells it to list properties neatly without ids and to book with `book_visit`.
 - `seed.py` now uses `random.seed(42)` so evalset references are stable.
-- `evals/test_config.json` uses `tool_trajectory_avg_score` (args ignored, since the SQL varies), `hallucinations_v1` (Faithfulness), and our own `context_recall` / `context_precision` (`realty_agent/eval_metrics.py`). The judge is `gpt-4o-mini` through `FuelIXLlm`, registered in ADK's `LLMRegistry` as `fuelix:<model>`. Run with `PYTHONPATH=.`.
+- `evals/test_config.json` uses `tool_trajectory_avg_score` (args ignored, since the SQL varies), `hallucinations_v1` (Faithfulness), and our own `context_recall` / `context_precision` (`evals/eval_metrics.py`). The judge is `gpt-4o-mini` through `FuelIXLlm`, registered in ADK's `LLMRegistry` as `fuelix:<model>`. Run with `PYTHONPATH=.`.
 
 ## 13) Visit timestamps in UTC
 - `bookings.visit_datetime` is a `TIMESTAMP` in UTC (`YYYY-MM-DDTHH:MM:SSZ`). Business hours are checked in Buenos Aires time; tools also return `visit_datetime_local` for the agent to show.
@@ -99,5 +99,26 @@ Log of the steps done so far. The full detail of each decision lives in the sess
 - Checked live: crypto → offer → yes → handoff; with the email already in the state it doesn't ask again; mortgage answered from the knowledge base; weather declined; "no thanks" creates nothing.
 - Handoff eval cases are part of Phase 8.
 
+## 18) Phase 8 closed: evaluation as a demonstration
+- The evalset has 11 cases and lives in `realty_agent/realty.evalset.json` so the `adk web` Eval tab lists it. Metrics: Tool Trajectory, Faithfulness and our own Context Recall and Context Precision (`evals/eval_metrics.py`), all judged by `gpt-4o-mini` through `FuelIXLlm`.
+- `adk eval` stays a **demonstration**: ADK's own judge is Gemini, which isn't connected. The evaluation done properly became the Phase 13 dashboard. The phase was closed without a full clean run, because Fuel iX answered `429` and no retry will be added.
+- Found by the eval: `booking_details_unknown_email` failed because the agent asked again for an email the visitor had given. The `<booking>` section was fixed.
+
+## 19) Phase 9 closed: guardrails and handoff criteria
+- `detect_injection_before_model` (`before_model_callback`) makes one classifier call per visitor message. An injection gets a fixed refusal and the chat continues; a complaint or a legal topic sets `state["handoff_signal"]`, which `build_instruction` turns into a `<handoff_signal>` block. If the classifier fails, the message goes through (fail open).
+- All prompt texts moved to `realty_agent/prompts.py`.
+
+## 20) Phases 10 and 11 closed: handoff summary and visit email
+- `handoffs.summary` (nullable) and `handoff_to_human(email, question, summary)`: the model writes a short summary for the advisor. Three closed demo handoffs were added to `seed.py`.
+- Phase 11 changed scope twice, from a reminder one day before the visit to an email when the booking is made. `book_visit` sends one email over SMTP (`mcp_server/mailer.py`, text in `email_templates.py`); a mail failure never undoes the booking. Mailpit is the development inbox. The `SMTP_*` variables reach the MCP subprocess through `env=`.
+
+## 21) Phase 13: evaluation dashboard (Streamlit)
+- Built in `dashboard/` with three folders that follow the pipeline: `seed/` (50 sample conversations from the real agent, run against a copy of `realty.db` through `REALTY_DB_PATH`, no emails), `storage/` (read sessions, save results in `data/evals.db`) and `evaluation/` (three LLM judges, an incremental run and the summary). `app.py` shows it, with filters by group, hallucination range, action verdict and resolution.
+- Metrics: hallucination and action correctness per turn, resolution per session (`handed_off` read from the tool results) and latency P50/P95/P99. Latency needed a new `after_model_callback` (`stamp_completion_after_model`), because ADK stamps an event when the model call starts.
+- The first results showed that many flagged turns were judge errors, so the judges were tuned several times (the agent's rules and the agency file as sources, earlier tool outputs, what counts as resolved). The judge is the same model as the agent, so some noise stays.
+- It also found agent defects: wrong weekdays (fixed: `<today>` now lists the next 14 days), "I don't have that information" for questions that have an answer, and UTC shown to the visitor (both pending).
+- The evalset as a dashboard source was dropped: the 50 seeded scenarios cover the same ground. `eval_metrics.py` moved from `realty_agent/` to `evals/`.
+- Left: check in the UI that each metric can drop.
+
 ## Current status
-Phases 0 to 7 done; all 5 target queries work. Next: Phase 8 (evaluation: cases for booking and handoff).
+Phases 0 to 11 done and all 7 target queries work. Phase 13 is built and only its last check remains. Phase 12 (extras) is optional. Pending agent fixes (over-refusal, UTC shown to the visitor) are tracked for a pass over `prompts.py`, and postponed ideas in issue #24.

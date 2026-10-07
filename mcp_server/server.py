@@ -10,6 +10,7 @@ Phase 6: book_visit, get_booking_details (server-side validations).
 Phase 7: handoff_to_human (logs a question for a human advisor).
 """
 
+import os
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -20,7 +21,9 @@ from mcp.server.mcpserver import MCPServer
 
 from mailer import send_visit_email
 
-DB_PATH = Path(__file__).resolve().parent.parent / "data" / "realty.db"
+# REALTY_DB_PATH lets the evaluation seed point the server at a throwaway copy,
+# so the conversations it plays don't create bookings in the real database.
+DB_PATH = Path(os.environ.get("REALTY_DB_PATH") or Path(__file__).resolve().parent.parent / "data" / "realty.db")
 SEARCH_RESULTS_LIMIT = 10
 MAX_QUESTION_LENGTH = 1000
 MAX_SUMMARY_LENGTH = 1000

@@ -18,13 +18,13 @@
   "custom_metrics": {
     "context_recall": {
       "code_config": {
-        "name": "realty_agent.eval_metrics.context_recall"
+        "name": "evals.eval_metrics.context_recall"
       },
       "description": "Share of the reference answer's claims supported by what the tools returned."
     },
     "context_precision": {
       "code_config": {
-        "name": "realty_agent.eval_metrics.context_precision"
+        "name": "evals.eval_metrics.context_precision"
       },
       "description": "Share of the retrieved chunks that are relevant to the question."
     }

@@ -4,6 +4,20 @@ Customer-support chatbot for a real estate agency, built with **[Google Agent De
 
 > Educational project. Use ADK: agents, tools, MCP, session state, callbacks and evaluation.
 
+## Contents
+
+- [How to use it](#how-to-use-it)
+- [What it does](#what-it-does)
+- [Architecture](#architecture)
+- [Data model](#data-model)
+- [Tools](#tools)
+- [Business rules](#business-rules)
+- [Stack](#stack)
+- [Ports](#ports)
+- [Evaluation](#evaluation)
+  - [Evaluation dashboard](#evaluation-dashboard)
+- [Roadmap](#roadmap)
+
 ## How to use it
 
 ```bash
@@ -15,9 +29,6 @@ python data/seed.py                                     # create and seed data/r
 mailpit                                                 # (optional, other terminal) test inbox at http://localhost:8025
 adk web                                                 # start the ADK dev UI
 ```
-
-**Visit confirmation email.** Booking a visit sends the visitor one email with the date and time (Buenos Aires time). It needs an SMTP server. For development use [Mailpit](https://mailpit.axllent.org) (`brew install mailpit`), which catches the emails in a web inbox instead of sending them: set `SMTP_HOST=localhost`, `SMTP_PORT=1025` and `SMTP_FROM` (no user or password). A real provider (Resend, Gmail) only changes those variables. If SMTP isn't set or fails, the booking is still saved and the agent doesn't mention an email. The text is in `mcp_server/email_templates.py`. Restart `adk web` after changing `.env`.
-
 Open `http://localhost:8000`, pick `realty_agent` in the dropdown and try these queries in order:
 
 | # | Query | What happens | Status |
@@ -37,6 +48,7 @@ Open `http://localhost:8000`, pick `realty_agent` in the dropdown and try these 
 - 📅 **Book a visit** to a property with just your name, email and phone, and look up your visit later by email. You get a confirmation email with the date and time.
 - 🙋 **Hand off to a human advisor** when the agent can't answer a question.
 - 🛡️ **Guardrails**: detects prompt-injection attempts and refuses them, and offers a human advisor on complaints or legal topics.
+- 📊 **Evaluation dashboard**: a Streamlit app where an LLM judge scores the agent's conversations (hallucination, right action, resolution, latency). See [Evaluation](#evaluation).
 
 ## Architecture
 
@@ -123,22 +135,37 @@ erDiagram
 
 ## Stack
 
-Python 3.11+ · `venv` + `pip` · `google-adk` · `mcp` (MCPServer) · `httpx` → Fuel iX · SQLite
+Python 3.11+ · `venv` + `pip` · `google-adk` · `mcp` (MCPServer) · `httpx` → Fuel iX · SQLite · SMTP (`smtplib`) · [Mailpit](https://mailpit.axllent.org) (optional, development inbox) · Streamlit (evaluation dashboard)
 
-## Structure
+**Visit confirmation email.** Booking a visit sends the visitor one email with the date and time (Buenos Aires time). It needs an SMTP server. Mailpit is not a Python package, so it isn't in `requirements.txt`: install it with `brew install mailpit`. It catches the emails in a web inbox (http://localhost:8025) instead of sending them: set `SMTP_HOST=localhost`, `SMTP_PORT=1025` and `SMTP_FROM` in `.env` (no user or password). A real provider (Resend, Gmail) only changes those variables. If SMTP isn't set or fails, the booking is still saved and the agent doesn't mention an email. The text is in `mcp_server/email_templates.py`. Restart `adk web` after changing `.env`.
+
+## Ports
+
+Everything runs on `localhost`, except the model, which is reached over the internet.
+
+| Port | What | Used for |
+|---|---|---|
+| 8000 | `adk web` | Dev UI where you chat with the agent |
+| 1025 | Mailpit (SMTP) | Where `mailer.py` sends the visit email (`SMTP_PORT`) |
+| 8025 | Mailpit (web) | Inbox where you read those emails |
+| 8501 | Streamlit | Evaluation dashboard (`streamlit run dashboard/app.py`; Streamlit's default port) |
+| 443 | Fuel iX (`FUELIX_BASE_URL`, HTTPS) | Remote model calls |
+
+The MCP server uses no port: the agent talks to it over stdio (stdin/stdout of the subprocess).
 
 ```
-├── realty_agent/      # ADK agent: agent.py, prompts.py, tools.py, callbacks.py, fuelix_llm.py, eval_metrics.py
+├── realty_agent/      # ADK agent: agent.py, prompts.py, tools.py, callbacks.py, fuelix_llm.py
 ├── mcp_server/        # MCP server (server.py), visit email (mailer.py, email_templates.py)
-├── data/              # schema.sql, seed.py, realty.db
+├── data/              # schema.sql, seed.py, realty.db; the dashboard adds seeded_sessions.db and evals.db (git-ignored)
 ├── knowledge_base/    # agency_info.txt
-├── evals/             # test_config.json (metrics and thresholds for adk eval)
+├── evals/             # test_config.json (metrics and thresholds for adk eval), eval_metrics.py (our custom metrics)
+├── dashboard/         # evaluation dashboard: seed/, storage/, evaluation/ and app.py (see dashboard/README.md)
 └── .env               # FUELIX_API_KEY, FUELIX_BASE_URL, FUELIX_MODEL, SMTP_* (optional)
 ```
 
 ## Evaluation
 
-`adk eval` is a **demonstration** of ADK's evaluation: ADK's own judge is Gemini, which isn't connected here. The evaluation done properly is the Streamlit dashboard planned for Phase 13.
+`adk eval` is a **demonstration** of ADK's evaluation: ADK's own judge is Gemini, which isn't connected here. The evaluation done properly is the Streamlit dashboard described [below](#evaluation-dashboard).
 
 The demo runs entirely on ADK's own evaluation framework (its built-in metrics, plus two custom ones plugged into it), with no external evaluation libraries such as RAGAS.
 
@@ -157,9 +184,38 @@ Metrics (LLM judges use `gpt-4o-mini` through Fuel iX):
 
 The `adk web` Eval tab lists the evalset too, but it ignores `evals/test_config.json` (no custom metrics, no Fuel iX judge) and its Response Match is plain word overlap, so use only Tool Trajectory there and run the full evaluation from the CLI.
 
-Planned (Phase 13, the last one): a Streamlit dashboard (`streamlit run dashboard/app.py`) that judges saved `adk web` sessions and the evalset with our own LLM. It tracks Hallucination, Action Correctness, Resolution Rate and P50/P95/P99 latency, and stores the results in `data/evals.db`.
-
 `PYTHONPATH=.` is needed so `adk eval` can import the custom metrics. Details and pitfalls: `.claude/rules/evaluation.md`.
+
+### Evaluation dashboard
+
+A Streamlit app that judges the agent's conversations with our own LLM judge (`gpt-4o-mini` through `FuelIXLlm`, the same model as the agent, so the results carry some self-judging noise) and stores the results in `data/evals.db`.
+
+```bash
+python -m dashboard.seed.seed_sessions          # (optional) create 50 sample conversations
+python -m dashboard.evaluation.evaluate         # (optional) judge them from the terminal
+streamlit run dashboard/app.py                  # the dashboard, at http://localhost:8501
+```
+Always run from the project root. The Evaluate button in the app does the same as the terminal command.
+
+| Metric | Level | How it is measured |
+|---|---|---|
+| Hallucination (lower is better) | per turn | The judge splits the reply into statements and marks each one supported or not by the session's tool outputs, the agency info file and the agent's own rules. The score is the share of unsupported statements, computed in code. |
+| Action correctness | per turn | Did the agent take the right action: the right tool with the right arguments (the UTC time, the email), and a handoff only after a yes. |
+| Resolution rate | per session | `resolved`, `handed_off` or `unresolved`. A handoff is read from the tool results (`handoff_to_human` succeeded), not judged; the judge decides between `resolved` and `unresolved`. |
+| Latency P50 / P95 / P99 | per turn | From the time stamps in the session, no judge. |
+
+Every score keeps the judge's reason next to it, so each result can be audited.
+
+**Where the conversations come from.** The source selector has two options:
+- `seeded`: 50 conversations created by `seed_sessions.py`. 50 scripted visitor scenarios in 8 groups (agency info, properties, booking, booking lookup, handoff, complaint or legal, prompt injection, off-topic) are played through the **real agent**, so the replies are real. They run against a throwaway copy of `realty.db` and send no emails, so the real data is untouched. They are stored in `data/seeded_sessions.db`, in the same format as `adk web`'s `session.db`.
+- `sessions`: the chats you had in `adk web` (`realty_agent/.adk/session.db`).
+
+**What the app shows.** The counters and the latency refresh by themselves every few seconds. The judged indicators, the breakdown by scenario group and the tables (one row per turn and one per session, with the judge's reasons) update after you press **Evaluate**, which judges only what has no result yet and can be pressed again to retry the judgments that failed (a timeout or a `429` from Fuel iX). The tables can be filtered by scenario group, hallucination range, action verdict and resolution.
+
+**How to read it.** The seeded metrics describe the agent on this mix of scenarios, not on real traffic. The judge is not perfect: in the first runs some flagged turns turned out to be judge errors, and others real agent defects (for example, answering "I don't have that information" to questions the knowledge base or the database can answer).
+
+The code is in [dashboard/](dashboard/README.md): `seed/` (create conversations), `storage/` (read conversations, save results) and `evaluation/` (judges, incremental run, summary).
+
 
 ## Roadmap
 
