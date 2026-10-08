@@ -2,7 +2,7 @@
 
 How the Realty Agent works end to end, and why it is built this way. For the step-by-step plan see [ROADMAP.md](ROADMAP.md); for the chronological log see [planning.md](planning.md).
 
-## Contents
+## Index
 
 - [1. Overview](#1-overview)
 - [2. Components](#2-components)
@@ -164,6 +164,7 @@ Conventions:
 - `book_visit` checks, in order: the timestamp (format, future, business hours), that the property exists and is `available`, and finally the insert. A slot clash is caught as `sqlite3.IntegrityError` from the `UNIQUE` constraint.
 - **Visit confirmation email.** After a successful insert, `book_visit` calls `send_visit_email` (`mailer.py`) with the visitor's name, the property's type and location, and the local time. It sends exactly one email per booking, and a rejected booking sends nothing. `smtplib` uses STARTTLS and login only when the server offers them, so the same code works with Mailpit in development (`localhost:1025`, no login) and with a real provider (only the `SMTP_*` variables change). It never raises: a failure is logged to stderr and `book_visit` returns `email_sent: false`, so a mail problem can't undo a saved booking. The agent mentions the email only when `email_sent` is true.
 - **Settings reach the subprocess through `env=`.** The MCP stdio client passes only a few safe variables (`PATH`, `HOME`...) to the subprocess, so `agent.py` copies every `SMTP_*` and `REALTY_*` variable into `StdioServerParameters(env=...)`. Like the code, these settings are read when `adk web` starts.
+- **Mailpit in development.** Mailpit is not a Python package, so it isn't in `requirements.txt`: install it with `brew install mailpit`. It catches the emails in a web inbox (http://localhost:8025) instead of sending them. Set `SMTP_HOST=localhost`, `SMTP_PORT=1025` and `SMTP_FROM` in `.env` (no user or password). A real provider (Resend, Gmail) only changes those variables. If SMTP isn't set, the booking is still saved and the agent doesn't mention an email. The text is in `mcp_server/email_templates.py`. Restart `adk web` after changing `.env`.
 - **`REALTY_DB_PATH`** (optional) points the server at another SQLite file instead of `data/realty.db`. The dashboard's seed uses it to run the agent against a throwaway copy, so the sample conversations never write to the real database.
 
 **Why MCP at all.** It isn't technically required: the tools could be local Python functions. It was chosen to learn MCP, and it gives a clean boundary, since the database is reachable only through a separate process with a small, typed surface.
