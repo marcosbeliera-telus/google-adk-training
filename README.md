@@ -120,50 +120,6 @@ erDiagram
     }
 ```
 
-**`properties`**
-
-| Column | Type | Constraints | Notes |
-|---|---|---|---|
-| `id` | TEXT | primary key | UUID, generated in Python |
-| `type` | TEXT | not null; `house`, `building`, `ph` or `land` | |
-| `price` | REAL | not null; greater than 0 | |
-| `currency` | TEXT | not null; default `USD` | |
-| `area_m2` | REAL | not null; greater than 0 | |
-| `has_garage` | INTEGER | not null; default 0; `0` or `1` | boolean |
-| `rooms` | INTEGER | not null; 0 or more | |
-| `location` | TEXT | not null | neighborhood; indexed |
-| `status` | TEXT | not null; default `available`; `available`, `reserved` or `sold` | |
-| `description` | TEXT | nullable | |
-| `created_at` | TIMESTAMP | not null; default now | UTC, ISO 8601 |
-
-**`bookings`**
-
-| Column | Type | Constraints | Notes |
-|---|---|---|---|
-| `id` | TEXT | primary key | UUID |
-| `property_id` | TEXT | not null; foreign key to `properties(id)` | |
-| `first_name` | TEXT | not null | |
-| `last_name` | TEXT | not null | |
-| `email` | TEXT | not null | indexed; identifies the visitor |
-| `phone` | TEXT | not null | |
-| `visit_datetime` | TIMESTAMP | not null | UTC, ISO 8601; hours are checked in Buenos Aires time |
-| `status` | TEXT | not null; default `scheduled`; `scheduled`, `cancelled` or `done` | |
-| `created_at` | TIMESTAMP | not null; default now | UTC, ISO 8601 |
-
-Also `UNIQUE (property_id, visit_datetime)`: a property can't have two visits at the same time.
-
-**`handoffs`**
-
-| Column | Type | Constraints | Notes |
-|---|---|---|---|
-| `id` | TEXT | primary key | UUID |
-| `email` | TEXT | not null | the visitor's email |
-| `question` | TEXT | not null | what the agent couldn't answer |
-| `summary` | TEXT | nullable | conversation summary for the advisor |
-| `status` | TEXT | not null; default `open`; `open` or `closed` | |
-| `created_at` | TIMESTAMP | not null; default now | UTC, ISO 8601 |
-| `last_updated_at` | TIMESTAMP | not null; default now | UTC, ISO 8601 |
-
 `handoffs` stands alone: it's the queue of questions a human advisor has to answer.
 
 ## Tools
@@ -202,7 +158,7 @@ The MCP server uses no port: the agent talks to it over stdio (stdin/stdout of t
 ├── knowledge_base/    # agency_info.txt
 ├── dashboard/         # evaluation dashboard: seed/, storage/, evaluation/ and app.py (see dashboard/README.md)
 ├── .streamlit/        # config.toml: the dashboard's dark theme
-├── files/             # the dashboard demo video used by this README
+├── files/             # the dashboard demo GIF used by this README
 └── .env               # FUELIX_API_KEY, FUELIX_BASE_URL, FUELIX_MODEL, SMTP_* (optional)
 ```
 
@@ -210,11 +166,18 @@ The MCP server uses no port: the agent talks to it over stdio (stdin/stdout of t
 
 The agent is evaluated with our own LLM judge and a Streamlit dashboard. ADK's own `adk eval` is not part of the project: its default judge is Gemini, which isn't connected here.
 
+**Results on the 50 sample conversations** (`seeded`: 85 turns in 8 scenario groups, played through the real agent):
+- **Hallucination:** 0.036 on average. 4 of the 43 replies that make claims have a statement the sources don't back.
+- **Action correctness:** 92.9% (79 of 85 turns used the right tool or the right behavior).
+- **Resolution rate:** 61.7%: 29 sessions resolved, 8 handed off to a human and 10 unresolved (3 more only said hello).
+- **Latency:** P50 5.2 s, P95 11.0 s, P99 15.9 s per turn.
+- **Strongest groups:** booking (7 of 7 resolved), prompt injection (5 of 5 refused, chat continues) and booking lookup (100% right actions).
+- **Weakest point found:** the agent sometimes answers "I don't have that information" to questions the knowledge base or the database can answer (for example, whether the agency opens on Sundays), which is where most unresolved sessions come from.
+- The judge is the same model as the agent, so treat the numbers as indicative: some flagged turns turned out to be judge errors.
+
 A Streamlit app that judges the agent's conversations with our own LLM judge (`gpt-4o-mini` through `FuelIXLlm`, the same model as the agent, so the results carry some self-judging noise) and stores the results in `data/evals.db`.
 
-[![Evaluation dashboard overview](files/streamlit_overview.gif)](files/streamlit_overview.mp4)
-
-*A tour of the dashboard. Click the image to watch the full video.*
+![Evaluation dashboard overview](files/streamlit_overview.gif)
 
 ```bash
 python -m dashboard.seed.seed_sessions          # (optional) create 50 sample conversations
