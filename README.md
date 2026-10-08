@@ -67,7 +67,15 @@ Open `http://localhost:8000`, pick `realty_agent` in the dropdown and try these 
 
 ## Stack
 
-Python 3.11+ · `venv` + `pip` · `google-adk` · `mcp` (MCPServer) · `httpx` → Fuel iX · SQLite · SMTP (`smtplib`) · [Mailpit](https://mailpit.axllent.org) (optional, development inbox) · Streamlit (evaluation dashboard)
+| Type | Tools |
+|---|---|
+| Language and environment | Python 3.11+, `venv` + `pip` |
+| Agent framework | `google-adk` (`adk web` as the dev UI) |
+| LLM | `gpt-4o-mini` through Fuel iX, with our own `FuelIXLlm` connector (`httpx`) |
+| Tools protocol | `mcp` (MCPServer, stdio) |
+| Database | SQLite |
+| Email | SMTP (`smtplib`), [Mailpit](https://mailpit.axllent.org) as the optional development inbox |
+| Evaluation | LLM judge (`gpt-4o-mini`), Streamlit dashboard |
 
 ## Ports
 
