@@ -6,16 +6,14 @@ Customer-support chatbot for a real estate agency, built with **[Google Agent De
 
 ## Index
 
-2. [Features](#features)
-1. [Get Started](#get-started)
+1. [Features](#features)
+2. [Get Started](#get-started)
 3. [Business rules](#business-rules)
-4. [Architecture](#architecture)
-5. [Data model](#data-model)
-6. [Tools](#tools)
-7. [Stack](#stack)
-8. [Ports](#ports)
-9. [Evaluation](#evaluation)
-10. [Documentation](#documentation)
+4. [Tools](#tools)
+5. [Stack](#stack)
+6. [Ports](#ports)
+7. [Evaluation](#evaluation)
+8. [Documentation](#documentation)
 
 ## Features
 
@@ -56,71 +54,6 @@ Open `http://localhost:8000`, pick `realty_agent` in the dropdown and try these 
 3. **SQL is fenced in.** `get_properties` runs on a read-only connection with a SQLite authorizer that only allows `SELECT` on `properties`; other tables (visitors' data), `PRAGMA` and writes are refused by SQLite itself, and results are capped at 10 rows.
 4. **Valid visits**: the property must be `available`, the date must be in the future and within business hours (visits are stored in UTC, `YYYY-MM-DDTHH:MM:SSZ`; the hours are checked in Buenos Aires time), and no two visits can be booked for the same property at the same time.
 5. **Hand off instead of guessing.** If the answer isn't in the knowledge base or the database, the agent says so, offers a human advisor and waits for a yes before calling `handoff_to_human`. It never answers from general knowledge, and it declines off-topic questions without a handoff.
-
-## Architecture
-
-```mermaid
-flowchart LR
-    U[User] --> W[adk web]
-    W --> A[realty_agent<br/>LlmAgent]
-    A <--> LLM[LLM via Fuel iX<br/>custom FuelIXLlm connector]
-    A --> T[get_agency_info]
-    T --> KB[(knowledge_base/<br/>agency_info.txt)]
-    A --> CB{{Callbacks<br/>guardrails + state}}
-    CB --> MCP[MCP Server<br/>MCPServer · stdio]
-    MCP --> DB[(SQLite<br/>realty.db)]
-    MCP -->|handoff_to_human| H[/Human advisor<br/>handoffs table/]
-```
-
-- The **agent** decides which tool to use. The LLM is consumed through Fuel iX with `FuelIXLlm`, a custom connector (`realty_agent/fuelix_llm.py`, inherits from `BaseLlm`) that calls `/v1/chat/completions` directly.
-- The **MCP server** is the only access point to the database.
-- **Callbacks** enforce business rules before and after each tool call.
-
-The full end-to-end architecture, with every design consideration, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- **Handoff**: when the agent can't answer from the knowledge base or the database, the agent offers a human advisor, and only if the visitor accepts, `handoff_to_human` logs the question and a short summary of the conversation, written by the agent, in `handoffs` for the advisor to pick up. It doesn't notify anyone in real time, it's just a queue.
-
-## Data model
-
-```mermaid
-erDiagram
-    properties ||--o{ bookings : "is visited in"
-
-    properties {
-        text    id PK
-        text    type "house | building | ph | land"
-        real    price
-        text    currency
-        real    area_m2
-        bool    has_garage
-        int     rooms
-        text    location
-        text    status "available | reserved | sold"
-        text    description
-        timestamp created_at "UTC, ISO 8601"
-    }
-    bookings {
-        text    id PK
-        text    property_id FK
-        text    first_name
-        text    last_name
-        text    email
-        text    phone
-        timestamp visit_datetime "UTC, ISO 8601"
-        text    status "scheduled | cancelled | done"
-        timestamp created_at "UTC, ISO 8601"
-    }
-    handoffs {
-        text    id PK
-        text    email
-        text    question
-        text    summary "conversation summary, nullable"
-        text    status "open | closed"
-        timestamp created_at "UTC, ISO 8601"
-        timestamp last_updated_at "UTC, ISO 8601"
-    }
-```
-
-`handoffs` stands alone: it's the queue of questions a human advisor has to answer.
 
 ## Tools
 
@@ -193,4 +126,4 @@ Every score keeps the judge's reason. The conversations come from `seeded` (the 
 
 ## Documentation
 
-How the agent works end to end, and why it is built this way, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The architecture, the data model and how the agent works end to end, and why it is built this way, are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

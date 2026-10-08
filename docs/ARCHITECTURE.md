@@ -7,14 +7,12 @@ How the Realty Agent works end to end, and why it is built this way. For the ste
 - [1. Overview](#1-overview)
 - [2. Components](#2-components)
 - [3. Life of a request](#3-life-of-a-request)
-- [4. Components in detail](#4-components-in-detail)
-  - [4.1 Agent and instruction (`realty_agent/agent.py`)](#41-agent-and-instruction-realty_agentagentpy)
-  - [4.2 Model connector (`realty_agent/fuelix_llm.py`)](#42-model-connector-realty_agentfuelix_llmpy)
-  - [4.3 Tools](#43-tools)
-  - [4.4 MCP server (`mcp_server/server.py`)](#44-mcp-server-mcp_serverserverpy)
-  - [4.5 Callbacks (`realty_agent/callbacks.py`)](#45-callbacks-realty_agentcallbackspy)
-  - [4.6 Knowledge base](#46-knowledge-base)
-  - [4.7 Handoff to a human](#47-handoff-to-a-human)
+- [4. Design notes](#4-design-notes)
+  - [4.1 Instruction](#41-instruction)
+  - [4.2 Model connector](#42-model-connector)
+  - [4.3 Tools and MCP server](#43-tools-and-mcp-server)
+  - [4.4 Callbacks](#44-callbacks)
+  - [4.5 Handoff to a human](#45-handoff-to-a-human)
 - [5. Data model](#5-data-model)
 - [6. Time handling](#6-time-handling)
 - [7. Security and privacy](#7-security-and-privacy)
@@ -24,7 +22,7 @@ How the Realty Agent works end to end, and why it is built this way. For the ste
 
 ## 1. Overview
 
-The Realty Agent is a customer-support chatbot for a fictional real estate agency in Buenos Aires, built with **Google ADK** as a learning project. The features, the 7 target queries, the business rules, the tools and the stack are in the [README](../README.md); this document explains how they work and why. No Gemini and no Vertex AI: the model is `gpt-4o-mini` through Fuel iX, with our own connector.
+The Realty Agent is a customer-support chatbot for a fictional real estate agency in Buenos Aires, built with **Google ADK** as a learning project. The features, the 7 target queries, the business rules, the tools and the stack are in the [README](../README.md); this document is the technical side: how it works and why. No Gemini and no Vertex AI: the model is `gpt-4o-mini` through Fuel iX, with our own connector.
 
 ## 2. Components
 
@@ -94,89 +92,51 @@ Key points:
 - The model never touches the database. It only **asks** for a tool; ADK runs it, and every MCP tool runs in the server process.
 - Callbacks sit between the model's decision and the tool's execution, so business rules hold even if the model gets something wrong.
 - The instruction is rebuilt on **every** model call, so it always reflects the current state and date.
-- Before the agent's model sees a visitor message, a small classifier checks it (see 4.5). A prompt-injection attempt never reaches the agent's model; the diagram above omits this step.
+- Before the agent's model sees a visitor message, a small classifier checks it (see 4.4). A prompt-injection attempt never reaches the agent's model; the diagram above omits this step.
 
-## 4. Components in detail
+## 4. Design notes
 
-### 4.1 Agent and instruction (`realty_agent/agent.py`)
+What the code doesn't say by itself: ADK behaviors that cost time, and why things are the way they are.
 
-`root_agent` is an `LlmAgent` with two tool sources (`get_agency_info` and the `MCPToolset`) and three callbacks. Its `instruction` is a function, `build_instruction(context)`, that returns:
+### 4.1 Instruction
 
-1. `SYSTEM_PROMPT` (`prompts.py`): static XML sections (`<role>`, `<style>`, `<properties>`, `<booking>`, `<handoff>`) with the tone, the property list format (never show ids), the booking steps, the local-time→UTC rule and the escalation rules (see 4.7).
-2. `<agency>`: a summary read by `load_agency_summary()` (title, "ABOUT US", "AREAS WE COVER"), so the agent knows the agency from the first message. Details still come from `get_agency_info`.
-3. `<visitor>`: only if `state["email"]` exists; the model reuses it for `get_booking_details` and `handoff_to_human`.
-4. `<handoff_signal>`: only if `state["handoff_signal"]` is `"complaint"` or `"legal"` (see 4.7).
-5. `<today>`: the current date and hour in Buenos Aires, and a calendar of the next 14 days.
+`instruction` is a function, `build_instruction` (`agent.py`), not a string. ADK evaluates a string once, but the date and the visitor's email change on every call. It joins: the static XML prompt (`prompts.py`), `<agency>` (a summary read from the knowledge base, which is the single source of truth), `<visitor>` (only if `state["email"]` exists), `<handoff_signal>` (only after a complaint or legal flag) and `<today>`.
 
-Considerations:
-- **Why a function.** A string is evaluated once at import; the date and the email change on every call.
-- **`{email?}` doesn't work here.** For an instruction function ADK sets `bypass_state_injection=True`, so the state is read directly with `context.state.get("email")`.
-- **Prompt caching.** Stable content goes first and the volatile blocks last. The time has hour granularity (`%H:00`), so `<today>` changes at most once per hour.
-- **Why a calendar.** With only today's date, the model told a visitor that "Monday, October 12" was not a Monday and booked the Friday before. Now the code lists the next 14 days and the instruction says to take weekdays and dates only from that list. It changes once per day, so caching is unaffected.
-- **No curly braces** in the instruction text, so it stays safe as a plain string.
+- **`{email?}` doesn't work.** For an instruction function ADK sets `bypass_state_injection=True`, so the state is read with `context.state.get("email")`.
+- **Prompt caching.** Stable content first, volatile blocks last, and the time has hour granularity (`%H:00`).
+- **Why a 14-day calendar.** With only today's date the model said "Monday, October 12" was not a Monday and booked the Friday before. The code now lists the next 14 days and the instruction says to take weekdays and dates only from there. It changes once a day, so caching is unaffected.
 
-### 4.2 Model connector (`realty_agent/fuelix_llm.py`)
+### 4.2 Model connector
 
-ADK talks to models through `BaseLlm`. `FuelIXLlm` inherits from it and implements `generate_content_async`:
+`FuelIXLlm` inherits from `BaseLlm` and translates between ADK's Gemini-style types and the OpenAI chat format (`tool_calls` ↔ `function_call`). No streaming and no retries (a retry on `429` will not be added in this project).
 
-- **Request**: ADK `Content` becomes OpenAI messages (`user`, `assistant` with `tool_calls`, `tool`), the system instruction becomes a `system` message, and tool declarations become OpenAI `tools`.
-- **Response**: the first choice becomes an ADK `Content` (text part, plus a `function_call` part per `tool_call`). OpenAI `usage` maps to `usage_metadata`, so token counts show in `adk web`.
-- **Transport**: one `httpx.AsyncClient` call per request, 30 s timeout. No streaming and no retries (a retry on `429` will not be added in this project).
-- **Eval judge**: it registers in ADK's `LLMRegistry` for `fuelix:.*` and reads `api_base`/`api_key` from the environment, so ADK can build it from `"fuelix:gpt-4o-mini"`. It strips the `fuelix:` prefix before calling Fuel iX.
-- **One-shot helper**: `call_llm_model(prompt, model)` sends one prompt and returns the text. The injection classifier and the dashboard judges use it.
+- **Eval judge.** It registers in ADK's `LLMRegistry` for `fuelix:.*`, because ADK builds a judge from the model name alone, and strips the `fuelix:` prefix before calling Fuel iX.
+- **`call_llm_model(prompt, model)`** is the one-shot call used by the injection classifier and the dashboard judges.
+- **Why not `LiteLlm`.** It would work, but our own connector keeps the translation visible and small, which is the point of the project, and avoids its dependency tree.
 
-**Why not `LiteLlm`.** It would work with Fuel iX, but our own connector keeps the translation between both formats visible and small, which is the point of the project. It also avoids `litellm`'s dependency tree (the `google-adk[eval]` extra brings it back anyway).
+### 4.3 Tools and MCP server
 
-### 4.3 Tools
+- **The docstring is the tool description.** The model decides when to call a tool from it, so it says *when* to use the tool.
+- Tools return `{"status": "success" | "error", ...}`. Business errors travel inside that dict so the model can react.
+- **MCP envelope.** Results reach ADK as `{"content": [{"type": "text", "text": "<json>"}]}`; code that inspects them parses `content[0].text`.
+- **Discovery.** `MCPToolset` asks the server for `tools/list`, so adding a `@mcp.tool()` is enough.
+- **stdio.** The server never uses `print()` (stdout is the JSON-RPC channel) and is launched with an absolute path, because `adk web` may run from another directory.
+- **`foreign_keys` is per connection**, so every write connection sets `PRAGMA foreign_keys = ON`.
+- **Visit email.** `book_visit` sends it after the insert and never raises: a failure goes to stderr and the tool returns `email_sent: false`, so a mail problem can't undo the booking. STARTTLS and login are used only if the server offers them, so Mailpit (`brew install mailpit`, `localhost:1025`, inbox at http://localhost:8025) and a real provider differ only in `.env`.
+- **`env=` reaches the subprocess.** The MCP client passes only a few safe variables, so `agent.py` copies every `SMTP_*` and `REALTY_*` variable. They are read at startup: restart `adk web` after changing `.env`.
+- **`REALTY_DB_PATH`** points the server at another SQLite file; the dashboard seed uses it so sample conversations never touch the real database.
+- **Why MCP at all.** To learn it, and for a clean boundary: the database is reachable only through a separate process with a small, typed surface.
 
-The tool list is in the [README](../README.md#tools). What each one does:
+### 4.4 Callbacks
 
-| Tool | Where | Purpose |
-|---|---|---|
-| `get_agency_info()` | local (`tools.py`) | Returns the whole knowledge base text. |
-| `get_properties(sql)` | MCP | Text-to-SQL over the `properties` table. |
-| `book_visit(...)` | MCP | Creates a booking after server-side validation. |
-| `get_booking_details(email)` | MCP | Visits booked with that email. |
-| `handoff_to_human(email, question, summary)` | MCP | Logs the question and a model-written summary for an advisor, after the visitor accepted. Idempotent for an identical open question. |
+- **`detect_injection_before_model`**: one classifier call per visitor message returns `injection`, `complaint` and `legal`. A `before_model_callback` that returns a response **skips the model call**, so the refusal can't be reworded. Otherwise it rewrites `state["handoff_signal"]` on **every** message, so a signal never lingers. It **fails open** (a 429 or bad JSON lets the message through), because the prompt and the server still enforce the limits. A tool result also has role `user`, so it only runs when the last content is a visitor message.
+- **`stamp_completion_after_model`**: ADK stamps a model event when the call **starts**, so a text-only turn measured 0 s. This adds `completed_at` to `custom_metadata` (the injection refusal carries it too, since `after_model_callback` doesn't run when `before_model_callback` answers).
+- **`validate_email_before_tool`**: a `before_tool_callback` that returns a dict **skips the tool** and that dict becomes its result, so the model asks for a valid email.
+- **`save_email_after_tool`**: after a successful `book_visit` or `handoff_to_human` it stores `state["email"]` (a single key: the latest wins).
 
-Conventions:
-- **The docstring is the tool description.** The model decides when to call a tool from its signature and docstring, so docstrings say *when* to use it, not only what it does.
-- Every tool returns a `dict` with `status` (`"success"` or `"error"`) and the data or a `message`. Business errors travel inside that dict so the model can react (for example, ask for another time).
-- **MCP envelope.** Results reach ADK as `{"content": [{"type": "text", "text": "<json>"}], "isError": false}`; `isError` is always `false` for us. Code that inspects results parses `content[0].text`.
-- **Discovery.** `agent.py` never names the MCP tools: `MCPToolset` asks the server for `tools/list`, so adding a `@mcp.tool()` function is enough.
+### 4.5 Handoff to a human
 
-### 4.4 MCP server (`mcp_server/server.py`)
-
-- `MCPServer(name="realty-db")` (`mcp` 2.x; `FastMCP` in 1.x) over **stdio**. The agent launches it with `sys.executable` and an absolute path, because `adk web` may run from another directory.
-- **No `print()`**: stdout is the JSON-RPC channel. Logs go to stderr.
-- Two connection helpers: `_read_only_connection()` (`mode=ro`) and `_read_write_connection()` for `book_visit`, which sets `PRAGMA foreign_keys = ON` (it is per connection).
-- `book_visit` checks, in order: the timestamp (format, future, business hours), that the property exists and is `available`, and the insert. A slot clash is caught as `sqlite3.IntegrityError` from the `UNIQUE` constraint.
-- **Visit email.** After a successful insert, `book_visit` calls `send_visit_email` (`mailer.py`): one email per booking, none for a rejected one. STARTTLS and login are used only if the server offers them, so the same code works with Mailpit and a real provider. It never raises: a failure goes to stderr and `book_visit` returns `email_sent: false`, so a mail problem can't undo the booking. The agent mentions the email only when `email_sent` is true.
-- **`env=` reaches the subprocess.** The MCP client passes only a few safe variables, so `agent.py` copies every `SMTP_*` and `REALTY_*` variable into `StdioServerParameters(env=...)`. They are read when `adk web` starts, so restart it after changing `.env`.
-- **Mailpit** is not a pip package: `brew install mailpit`. It catches emails in a web inbox (http://localhost:8025). Set `SMTP_HOST=localhost`, `SMTP_PORT=1025` and `SMTP_FROM` (no login). A real provider only changes those variables. The text is in `email_templates.py`.
-- **`REALTY_DB_PATH`** (optional) points the server at another SQLite file. The dashboard seed uses it so sample conversations never write to the real database.
-
-**Why MCP at all.** The tools could be local functions. It was chosen to learn MCP, and it gives a clean boundary: the database is reachable only through a separate process with a small, typed surface.
-
-### 4.5 Callbacks (`realty_agent/callbacks.py`)
-
-- **`detect_injection_before_model`** (`before_model_callback`, async): one classifier call per visitor message (`gpt-4o-mini`, prompt in `prompts.py`) returns `injection`, `complaint` and `legal`.
-  - It runs only when the last content is a visitor message (a tool result also has role `user`, so it is skipped explicitly).
-  - If `injection` is true, it returns an `LlmResponse` with the fixed refusal. In ADK a `before_model_callback` that returns a response **skips the model call**, so the refusal can't be reworded. It carries `custom_metadata={"guardrail": "prompt_injection"}`, visible in the Events tab.
-  - Otherwise it overwrites `state["handoff_signal"]` (`"legal"`, `"complaint"` or `""`) on **every** message, so a signal never lingers.
-  - **Fail open**: if the classifier fails (429, timeout, no JSON) it logs a warning and lets the message through; the prompt rules and server checks still apply.
-- **`stamp_completion_after_model`** (`after_model_callback`): adds `completed_at` to `custom_metadata`. ADK stamps a model event when the call **starts**, so without it a text-only turn measures 0 s. The injection refusal carries the same stamp, because `after_model_callback` doesn't run when `before_model_callback` answers.
-- **`validate_email_before_tool`** (`before_tool_callback`): for `book_visit`, `get_booking_details` and `handoff_to_human` it checks the `email` format. A `before_tool_callback` that returns a dict **skips the tool** and that dict becomes its result, so the model asks for a valid email.
-- **`save_email_after_tool`** (`after_tool_callback`): after `book_visit` or `handoff_to_human`, it parses the MCP envelope and, only on `"success"`, stores `state["email"]`. It returns `None`, so the response is kept.
-- ADK passes callback arguments by name (`tool`, `args`, `tool_context`, `tool_response`), falling back to that order by position.
-
-### 4.6 Knowledge base
-
-`knowledge_base/agency_info.txt` is the single source of truth for agency facts: used in full by `get_agency_info`, and in part by `load_agency_summary` for `<agency>`. It is organized in blocks separated by a blank line, each starting with an uppercase heading; the summary parser relies on that.
-
-### 4.7 Handoff to a human
-
-When the agent can't answer, it escalates to a human advisor instead of guessing. The rules are in the `<handoff>` section of the instruction, and the action is the MCP tool `handoff_to_human(email, question, summary)`. The model writes the summary (rule 4), so the advisor, who can't see the chat, gets the context.
+The model offers a human advisor and calls `handoff_to_human(email, question, summary)` only after a yes.
 
 ```mermaid
 flowchart TD
@@ -194,96 +154,81 @@ flowchart TD
     CL[Complaint or legal topic<br/>flagged by the classifier] --> O
 ```
 
-Besides "the answer isn't there", two triggers come from the classifier of 4.5 (code, not prompt): a **complaint** (the agent apologizes briefly, without arguing) and a **legal** topic (no legal opinions). Both go through `<handoff_signal>` and end in the same offer; `handoff_to_human` is still called only after a yes. A trigger for repeated tool failures was considered and dropped.
+Besides "the answer isn't there", a **complaint** or a **legal** topic (flagged by the classifier, in code) goes through `<handoff_signal>` into the same offer. A trigger for repeated tool failures was considered and dropped.
 
-Considerations:
-- **Consent first.** The agent offers and waits for a yes; it never creates a ticket nobody asked for.
-- **Tools first, answer only from them.** A softer first version failed twice: the model invented that the agency "does not accept cryptocurrency" and denied offering mortgage advice without calling the tool. The final rules are numbered, forbid inferring anything the output doesn't say, and tell the model to say "I don't have that information".
-- **Off-topic is not a handoff.** The queue is for agency questions the knowledge base doesn't cover, not for weather or jokes.
-- **Name.** `handoff_to_human`, because ADK's built-in `transfer_to_agent` moves the chat to another AI agent.
-- **Idempotent.** An identical open handoff (same email, case-insensitive, same question) is returned instead of duplicated, because the model sometimes repeats a call.
-- **Server-side checks.** The question is trimmed, non-empty and capped at 1000 characters; the email format is checked by the `before_tool_callback`.
-- **Privacy.** `handoffs` stores emails and free text; `get_properties` can't read it (the authorizer allows only `properties`).
-- **The visitor's email only.** An early version called `handoff_to_human` at once with the agency's contact email. Rule 4 now forbids any email from `<agency>`, and the signal block says to wait for the yes.
-- **Email in the state.** A successful handoff saves the email like a booking; the single `email` key means the latest wins.
+- **Tools first, answer only from them.** A softer first version failed twice: the model invented that the agency "does not accept cryptocurrency" and denied offering mortgage advice without calling the tool. The final rules are numbered and forbid inferring anything the output doesn't say.
+- **The visitor's email only.** An early version called the tool at once with the agency's contact email. The rules now forbid any email from `<agency>`.
+- **Idempotent.** An identical open handoff (same email, same question) is returned instead of duplicated, because the model sometimes repeats a call.
+- **Name.** ADK's built-in `transfer_to_agent` moves the chat to another AI agent; this one logs a request for a person.
+- **Privacy.** `handoffs` holds emails and free text; `get_properties` can't read it.
 
 ## 5. Data model
 
-The ER diagram is in the [README](../README.md#data-model). Columns and constraints:
+```mermaid
+erDiagram
+    properties ||--o{ bookings : "is visited in"
+    properties {
+        text id PK "UUID"
+        text type "house | building | ph | land"
+        real price
+        text currency "USD"
+        real area_m2
+        int has_garage "0 | 1"
+        int rooms
+        text location
+        text status "available | reserved | sold"
+        text description
+        timestamp created_at "UTC"
+    }
+    bookings {
+        text id PK "UUID"
+        text property_id FK
+        text first_name
+        text last_name
+        text email
+        text phone
+        timestamp visit_datetime "UTC"
+        text status "scheduled | cancelled | done"
+        timestamp created_at "UTC"
+    }
+    handoffs {
+        text id PK "UUID"
+        text email
+        text question
+        text summary "conversation summary, nullable"
+        text status "open | closed"
+        timestamp created_at "UTC"
+        timestamp last_updated_at "UTC"
+    }
+```
 
-**`properties`**
-
-| Column | Type | Constraints | Notes |
-|---|---|---|---|
-| `id` | TEXT | primary key | UUID, generated in Python |
-| `type` | TEXT | not null; `house`, `building`, `ph` or `land` | |
-| `price` | REAL | not null; greater than 0 | |
-| `currency` | TEXT | not null; default `USD` | |
-| `area_m2` | REAL | not null; greater than 0 | |
-| `has_garage` | INTEGER | not null; default 0; `0` or `1` | boolean |
-| `rooms` | INTEGER | not null; 0 or more | |
-| `location` | TEXT | not null | neighborhood; indexed |
-| `status` | TEXT | not null; default `available`; `available`, `reserved` or `sold` | |
-| `description` | TEXT | nullable | |
-| `created_at` | TIMESTAMP | not null; default now | UTC, ISO 8601 |
-
-**`bookings`**
-
-| Column | Type | Constraints | Notes |
-|---|---|---|---|
-| `id` | TEXT | primary key | UUID |
-| `property_id` | TEXT | not null; foreign key to `properties(id)` | |
-| `first_name` | TEXT | not null | |
-| `last_name` | TEXT | not null | |
-| `email` | TEXT | not null | indexed; identifies the visitor |
-| `phone` | TEXT | not null | |
-| `visit_datetime` | TIMESTAMP | not null | UTC, ISO 8601; hours are checked in Buenos Aires time |
-| `status` | TEXT | not null; default `scheduled`; `scheduled`, `cancelled` or `done` | |
-| `created_at` | TIMESTAMP | not null; default now | UTC, ISO 8601 |
-
-Also `UNIQUE (property_id, visit_datetime)`: a property can't have two visits at the same time.
-
-**`handoffs`**
-
-| Column | Type | Constraints | Notes |
-|---|---|---|---|
-| `id` | TEXT | primary key | UUID |
-| `email` | TEXT | not null | the visitor's email |
-| `question` | TEXT | not null | what the agent couldn't answer |
-| `summary` | TEXT | nullable | conversation summary for the advisor |
-| `status` | TEXT | not null; default `open`; `open` or `closed` | |
-| `created_at` | TIMESTAMP | not null; default now | UTC, ISO 8601 |
-| `last_updated_at` | TIMESTAMP | not null; default now | UTC, ISO 8601 |
-
-Considerations:
-- **UUID primary keys** (`uuid4`, `TEXT`), so ids can't be guessed.
-- **Enums and booleans** use `CHECK` constraints and `INTEGER 0/1`, because SQLite has neither type.
-- **No `leads` table.** The contact data lives on the booking; a registration step was dropped.
+- **UUID primary keys** (`uuid4`), so ids can't be guessed.
+- **Enums and booleans** use `CHECK` and `INTEGER 0/1`, because SQLite has neither.
+- **No `leads` table.** The contact data lives on the booking.
 - **`UNIQUE(property_id, visit_datetime)`** prevents double booking even under a race, which the server's own check can't guarantee.
-- **`handoffs`** stands alone: it is the queue of questions for a human advisor.
-- **Indexes** on `bookings(email)` and `properties(location)` (the most common filters).
-- **Deterministic seed.** `data/seed.py` rebuilds the database with `random.seed(42)`: 25 properties, a fixed booking for `ana.garcia@example.com` (so query 4 always has data) and a few random ones. UUIDs still change.
+- **`handoffs`** is a standalone queue of questions for a human advisor.
+- **Indexes** on `bookings(email)` and `properties(location)`.
+- **Deterministic seed**: `data/seed.py` uses `random.seed(42)`, with a fixed booking for `ana.garcia@example.com` so query 4 always has data. UUIDs still change.
 
 ## 6. Time handling
 
-- **Storage**: every timestamp (`visit_datetime`, `created_at`) is a `TIMESTAMP` in UTC, ISO 8601 `YYYY-MM-DDTHH:MM:SSZ`.
-- **Validation in local time**: visit hours (Mon–Fri 9–18, Sat 10–13, on the hour) are in Buenos Aires time. `_validate_visit_datetime` converts the UTC value to `America/Argentina/Buenos_Aires` before checking weekday and hour.
-- **Conversion by the model**: visitors speak local time; the instruction and the `book_visit` docstring tell the model to convert to UTC (15:00 local → `T18:00:00Z`).
-- **Back to the visitor**: `book_visit` and `get_booking_details` also return `visit_datetime_local`, and the instruction says to show that, never UTC.
-- **Today's date**: the model doesn't know it. Without `<today>` it turned "next Tuesday" into a date in 2023, and with only today's date it got weekdays wrong, hence the 14-day calendar.
+- Every timestamp is a `TIMESTAMP` in UTC, ISO 8601 `YYYY-MM-DDTHH:MM:SSZ`.
+- Visit hours (Mon–Fri 9–18, Sat 10–13, on the hour) are validated in Buenos Aires time (`_validate_visit_datetime` converts first).
+- Visitors speak local time, so the instruction tells the model to convert to UTC before `book_visit` (15:00 local → `T18:00:00Z`). The tools return `visit_datetime_local`, and the instruction says to show that, never UTC.
+- The model doesn't know today's date: without `<today>` it once turned "next Tuesday" into a date in 2023.
 
 ## 7. Security and privacy
 
-- **Secrets**: the Fuel iX key lives in `.env` (git-ignored) and is never printed.
-- **Text-to-SQL guardrails** (rule 3 in the README), enforced by the server, not the model: a read-only connection; a SQLite **authorizer** (`_properties_only_authorizer`) that refuses everything but `SELECT` on `properties`, while compiling the statement; and the SQL is wrapped as `SELECT * FROM (<sql>) LIMIT 10`, which caps the output and breaks multi-statement payloads.
-- **Input guardrail**: the classifier flags prompt injection before the agent's model sees it (4.5). It is a heuristic; the real limits are enforced by the server.
-- **Booking privacy**: an unknown email returns an error with no data, and the state email exists only after a successful booking in that session.
+- **Secrets** live in `.env` (git-ignored) and are never printed.
+- **Text-to-SQL** is fenced by the server, not the model: a read-only connection; a SQLite **authorizer** that refuses everything but `SELECT` on `properties` while compiling the statement; and the SQL is wrapped as `SELECT * FROM (<sql>) LIMIT 10`, which caps the output and breaks multi-statement payloads.
+- **Injection guardrail**: a heuristic layer (4.4). The real limits are enforced by the server.
+- **Booking privacy**: an unknown email returns an error with no data, and the state email exists only after a booking in that session.
 - **Defense in depth**: callbacks guard the model's calls and the server re-validates everything, so a wrong model decision can't create an invalid booking.
-- **Known gap**: the model sometimes shows a property UUID. It is cosmetic (a UUID gives no access); tracked in issue #24.
+- **Known gap**: the model sometimes shows a property UUID. It is cosmetic; tracked in issue #24.
 
 ## 8. Evaluation
 
-The agent is evaluated by the dashboard in `dashboard/`, with our own LLM judge (`adk eval` is not used: its default judge is Gemini, which isn't connected here). It judges whole conversations: what the agent really answered, which tools it called and how long it took.
+The agent is evaluated by the dashboard in `dashboard/` with our own LLM judge (`adk eval` is not used: its default judge is Gemini, which isn't connected). It judges whole conversations: what the agent really answered, which tools it called and how long it took. Usage and the app are in `dashboard/README.md`.
 
 ```mermaid
 flowchart LR
@@ -300,36 +245,22 @@ flowchart LR
     SRC -. latency, counters, no judge .-> APP
 ```
 
-**Layout.** `seed/` creates conversations, `storage/` reads them and saves results, `evaluation/` judges and summarizes, and `app.py` draws it. Run everything from the project root as modules (`python -m dashboard...`); see `dashboard/README.md`.
-
-**Sources.** Both read an ADK `SqliteSessionService` database. `load_turns` groups events by `invocation_id`: a turn is the visitor's message, the tools called with their results, the reply and the latency. Function responses arrive with role `user`, so they are told apart by content.
-
-**Metrics** (judge: `gpt-4o-mini` through `FuelIXLlm` and `call_llm_model`):
+- **Sources.** Both read an ADK session database. A turn is the visitor's message, the tools called with their results, the reply and the latency (events grouped by `invocation_id`).
+- **Seeded conversations.** 50 scripted visitors in 8 groups run through the **real** `root_agent`, so only the visitor is scripted. The seed copies `realty.db` (`REALTY_DB_PATH`) and blanks `SMTP_*` (blank, not deleted, because `agent.py` calls `load_dotenv()`). Ids `seed-001`...`seed-050`, so a rerun redoes only unfinished ones.
+- **Incremental, history kept.** `evaluate()` judges only what has no result; a failed judgment is stored as `Judge failed: ...` and retried by the next run (no retry inside a run). Results are only added and each read takes the newest row. They live in `data/evals.db`, apart from `realty.db` because `seed.py` deletes that one.
 
 | Metric | Level | How |
 |---|---|---|
-| Hallucination | per turn | The judge labels each statement `supported`, `unsupported` or `not_a_claim`. Sources: tool outputs of the **whole session so far**, the full `agency_info.txt`, what the visitor said and the agent's system prompt (its replies repeat its rules). The score is the share of unsupported statements, **computed in code**. A reply with no claims has no score. |
-| Action correctness | per turn | The judge checks the turn against the agent's rules (tool before answering, arguments such as UTC time and email, handoff only after a yes, off-topic declined). The rules are a hand-written copy in `judge_prompts.py`. A guardrail refusal with no tool call is correct without asking the judge. |
-| Resolution | per session | `handed_off` is a **fact** read from the tool results (`handoff_to_human` succeeded). Otherwise the judge says `resolved`, `unresolved` or `no_request` (only greetings; left out of the rate). |
-| Latency P50/P95/P99 | per turn | From `completed_at` (see 4.5). Turns saved before that stamp have no exact time and are left out. |
-
-**Storage** (`storage/evals_schema.sql`, separate from `realty.db` because `seed.py` deletes it): `eval_runs` (one row per Evaluate click), `turn_results` and `session_results`, each score with the judge's reason. Results are only added and each read takes the newest row, so re-judging keeps the history.
-
-**Incremental evaluation.** `evaluate()` judges only what has no result. A failed judgment (timeout, `429`) is stored as `Judge failed: ...` with no verdict and retried by the next run. There is no retry inside a run.
-
-**Seeded conversations.** `seed_sessions.py` plays 50 scripted scenarios in 8 groups through the **real** `root_agent` with an ADK `Runner`, so only the visitor is scripted. It copies `realty.db` to a temporary file (`REALTY_DB_PATH`) and blanks the `SMTP_*` variables (blank, not deleted, because `agent.py` calls `load_dotenv()`). Session ids are `seed-001`...`seed-050`, so a rerun redoes only the unfinished ones.
-
-**The app** (`dashboard/app.py`, dark theme in `.streamlit/config.toml`):
-- **Sidebar:** source selector (`seeded` or `sessions`), the Evaluate button (progress bar; pressing it again retries failures) and a "How to read this" note.
-- **Always visible:** five counters (sessions, turns, waiting for the judge, latency P50/P95 and P99) in an `st.fragment(run_every=5)`, so they follow an `adk web` chat with no judge call.
-- **Overview tab:** cards for hallucination, action correctness and resolution rate with a traffic-light badge (limits are constants in `app.py`, my choice, not a standard); charts (sessions by group, latency histogram, hallucination buckets), percentage donuts and the table by group.
-- **Conversations tab:** filters (group and action as buttons, hallucination as a slider) and three views: *Turns* (one row per turn with the judge's reasons), *Sessions* (turns, how it ended and why, with its own resolution filter) and *Chat* (read a session as a chat, with collapsible tools, the SQL as code, verdict badges and reasons; works before judging).
+| Hallucination | per turn | The judge labels each statement `supported`, `unsupported` or `not_a_claim` against the session's tool outputs, `agency_info.txt`, what the visitor said and the agent's system prompt. The score is the share of unsupported statements, **computed in code**. No claims, no score. |
+| Action correctness | per turn | The judge checks the turn against the agent's rules (a hand-written copy in `judge_prompts.py`). A guardrail refusal is correct without asking the judge. |
+| Resolution | per session | `handed_off` is a **fact** read from the tool results. Otherwise the judge says `resolved`, `unresolved` or `no_request` (only greetings; left out of the rate). |
+| Latency P50/P95/P99 | per turn | From `completed_at` (4.4). Older turns without it are left out. |
 
 **What went wrong while building the judges:**
 - Correct replies were flagged: greetings counted as hallucinations, and statements repeating the agent's own rules were unsupported because the judge didn't see them. Fixes: `not_a_claim`, and the rules, the agency file and earlier tool outputs as sources.
-- The action judge applied the UTC rule to a turn with no tool call; the rule now concerns only `book_visit`'s `visit_datetime`.
+- The action judge applied the UTC rule to a turn with no tool call; it now concerns only `book_visit`'s `visit_datetime`.
 - Resolution called correct conversations unresolved when the agent explained why something can't be done, and labeled off-topic questions "no request". Both now count, but "I don't have that information" is not an explanation.
-- The judges also found real agent defects: wrong weekdays (fixed with the calendar), "I don't have that information" for answerable questions, and UTC shown to the visitor.
+- The judges also found real defects: wrong weekdays (fixed with the calendar), "I don't have that information" for answerable questions, and UTC shown to the visitor.
 
 ## 9. Key decisions
 

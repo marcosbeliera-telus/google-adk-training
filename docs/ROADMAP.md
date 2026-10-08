@@ -1,7 +1,7 @@
 # Roadmap: Realty Agent
 
 Each phase has: **goal → concepts → steps → checkpoint ✅**. Claude implements each step and Marcos approves it before moving on.
-The data model, tools and business rules are in the [README](../README.md).
+The tools and business rules are in the [README](../README.md); the architecture and data model are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **Current phase: 13** (phases 0 to 11 are done; phase 12 is optional)
 
