@@ -5,7 +5,7 @@ from pathlib import Path  # absolute path to mcp_server/server.py
 from zoneinfo import ZoneInfo  # Buenos Aires timezone for <today>
 
 from dotenv import load_dotenv  # loads .env when running outside adk
-from google.adk.agents import LlmAgent  # the agent itself (root_agent)
+from google.adk.agents import Agent  # the agent itself (root_agent)
 from google.adk.agents.readonly_context import ReadonlyContext  # read-only session view passed to build_instruction (state["email"])
 from google.adk.tools.mcp_tool import MCPToolset, StdioConnectionParams  # MCP client toolset and its stdio transport
 from mcp import StdioServerParameters  # command and args that start the MCP server subprocess
@@ -101,7 +101,9 @@ def build_instruction(context: ReadonlyContext) -> str:
 
 # =========================== - ===========================
 
-root_agent = LlmAgent(
+# --- Agent Definition ---
+
+root_agent = Agent(
     name="realty_agent",
     model=model,
     instruction=build_instruction,

@@ -29,7 +29,7 @@ The Realty Agent is a customer-support chatbot for a fictional real estate agenc
 ```mermaid
 flowchart LR
     U[Visitor] --> W[adk web<br/>dev UI]
-    W --> A[root_agent<br/>LlmAgent]
+    W --> A[root_agent<br/>Agent]
     A -- build_instruction --> I[Instruction<br/>XML + agency + visitor + signal + today]
     A -- before_model_callback --> G[Injection classifier<br/>detect_injection_before_model]
     G --> M

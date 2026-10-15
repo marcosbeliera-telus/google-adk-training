@@ -1,13 +1,13 @@
 """MCP server exposing the realty database as tools (stdio transport).
 
-Runs as a subprocess launched by the agent (Phase 5). Never write to
+Runs as a subprocess launched by the agent. Never write to
 stdout directly (no print()) — stdout is the JSON-RPC channel for the
 stdio transport, and any stray text there corrupts the protocol framing.
 If logging is ever needed, it must go to stderr instead.
 
-Phase 4: get_properties (read-only text-to-SQL, restricted to the properties table).
-Phase 6: book_visit, get_booking_details (server-side validations).
-Phase 7: handoff_to_human (logs a question for a human advisor).
+-  get_properties (read-only text-to-SQL, restricted to the properties table).
+-  book_visit, get_booking_details (server-side validations).
+-  handoff_to_human (logs a question for a human advisor).
 """
 
 import os

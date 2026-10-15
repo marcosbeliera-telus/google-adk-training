@@ -28,7 +28,11 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from dotenv import load_dotenv
+from google.adk.runners import Runner
+from google.adk.sessions.sqlite_session_service import SqliteSessionService
+from google.genai import types
 
+from dashboard.seed.seed_scenarios import SCENARIOS
 from dashboard.storage.sources import SEEDED_DB_PATH
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -82,8 +86,6 @@ def _plan(count: int) -> list[tuple[str, str, list[str]]]:
     taking one scenario from each group in turn so a small count still covers
     every kind of conversation.
   """
-  from dashboard.seed.seed_scenarios import SCENARIOS
-
   queues = [[(f"{group}/{label}", messages) for label, messages in scenarios] for group, scenarios in SCENARIOS.items()]
   ordered = []
   while any(queues):
@@ -184,8 +186,6 @@ async def _play(runner, session_id: str, name: str, messages: list[str]) -> None
   Raises:
     RuntimeError: If the agent answers with an error event (for example a 429).
   """
-  from google.genai import types
-
   await runner.session_service.create_session(
       app_name=APP_NAME, user_id=USER_ID, session_id=session_id, state={"seed_scenario": name}
   )
@@ -216,8 +216,7 @@ async def main(count: int, reset: bool) -> int:
   # A failed turn makes ADK log a long traceback; this script reports it in one line.
   for noisy_logger in ("google_adk", "opentelemetry"):
     logging.getLogger(noisy_logger).setLevel(logging.CRITICAL)
-  from google.adk.runners import Runner
-  from google.adk.sessions.sqlite_session_service import SqliteSessionService
+  # Imported here, not at the top: it reads the environment that _setup_environment() just set.
   from realty_agent.agent import root_agent
 
   session_service = SqliteSessionService(db_path=str(SEEDED_DB_PATH))

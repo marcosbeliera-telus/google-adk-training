@@ -1,6 +1,6 @@
 # Realty Agent: real estate chatbot with Google ADK
 
-Customer-support chatbot for a real estate agency, built with **[Google Agent Development Kit (ADK)](https://google.github.io/adk-docs/)** and connected to a database through **MCP**.
+Customer-support Agent for a real estate agency, built with **[Google Agent Development Kit (ADK)](https://google.github.io/adk-docs/)** and connected to a database through **MCP**.
 
 > Educational project. Use ADK: agents, tools, MCP, session state, callbacks and evaluation.
 
@@ -56,6 +56,48 @@ Open `http://localhost:8000`, pick `realty_agent` in the dropdown and try these 
 5. **Hand off instead of guessing.** If the answer isn't in the knowledge base or the database, the agent says so, offers a human advisor and waits for a yes before calling `handoff_to_human`. It never answers from general knowledge, and it declines off-topic questions without a handoff.
 
 ## Tools
+
+There is a single agent, no sub-agents: the tools are plain functions, one local and four served by our MCP server.
+
+```text
++----------------------------------------------------------------+
+| root_agent  (realty_agent/agent.py)                            |
+|----------------------------------------------------------------|
+| Model: gpt-4o-mini through FuelIXLlm (Fuel iX)                 |
+| Role:  customer support for a real estate agency               |
+| Instruction: build_instruction = prompt + agency summary       |
+|   + visitor email (state) + handoff signal + today's date      |
+|----------------------------------------------------------------|
+| Callbacks:                                                     |
+|   before_model  injection / complaint / legal classifier       |
+|   before_tool   validates the email format                     |
+|   after_tool    saves the email in the session state           |
+|   after_model   stamps completed_at (latency)                  |
+|----------------------------------------------------------------|
+| Tools: get_agency_info, get_properties, book_visit,            |
+|        get_booking_details, handoff_to_human                   |
++----------------------------------------------------------------+
+              |                                   |
+              v                                   v
++----------------------------+  +------------------------------------+
+| [LOCAL] get_agency_info    |  | [MCP] MCPToolset (stdio JSON-RPC)  |
+|----------------------------|  |------------------------------------|
+| Python function in         |  | mcp_server/server.py (subprocess)  |
+| realty_agent/tools.py      |  |   get_properties                   |
++----------------------------+  |   book_visit                       |
+                                |   get_booking_details              |
+                                |   handoff_to_human                 |
+                                +------------------------------------+
+              |                                   |
+              v                                   v
++----------------------------+  +------------------------------------+
+| knowledge_base/            |  | data/realty.db (SQLite)            |
+| agency_info.txt            |  |   properties, bookings, handoffs   |
++----------------------------+  |------------------------------------|
+                                | SMTP (Mailpit in dev)              |
+                                |   visit confirmation email         |
+                                +------------------------------------+
+```
 
 | Tool | Type | Access |
 |---|---|---|

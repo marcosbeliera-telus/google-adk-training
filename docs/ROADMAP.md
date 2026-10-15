@@ -32,7 +32,7 @@ The project is done when the agent can handle these 7 queries (same list as "How
 
 ## Phase 1: Hello agent
 - **Goal**: have a minimal agent that replies in the ADK UI.
-- **Concepts**: `LlmAgent`, `instruction`, `root_agent`, how `adk web` discovers agents, `BaseLlm` (the class you inherit from to connect a non-Gemini model), Session/Runner.
+- **Concepts**: `Agent`, `instruction`, `root_agent`, how `adk web` discovers agents, `BaseLlm` (the class you inherit from to connect a non-Gemini model), Session/Runner.
 - **Steps**:
   - [x] Create `.env` at the root with `FUELIX_API_KEY`, `FUELIX_BASE_URL` and `FUELIX_MODEL`.
   - [x] Define `root_agent` in `agent.py` using `FuelIXLlm` (`realty_agent/fuelix_llm.py`), a custom connector that inherits from `BaseLlm` and calls Fuel iX's `/v1/chat/completions` directly with `httpx` (scope: plain text, no tool calling or streaming).
