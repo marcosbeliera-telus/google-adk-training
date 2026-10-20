@@ -6,7 +6,7 @@ cheap enough to recompute every few seconds.
 
 import sqlite3
 
-from dashboard.storage.store import latest_session_results, latest_turn_results
+from streamlit_dashboard.storage.store import latest_session_results, latest_turn_results
 
 JUDGE_FAILED_PREFIX = "Judge failed"
 RESOLUTIONS = ("resolved", "handed_off", "unresolved")

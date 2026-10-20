@@ -1,7 +1,7 @@
 """Streamlit dashboard of the agent's evaluation (Phase 13).
 
 Run from the project root:
-  streamlit run dashboard/app.py
+  streamlit run streamlit_dashboard/app.py
 
 It only reads what the pipeline already produced: the conversations
 (storage/sources.py) and the judge results in data/evals.db. The Evaluate
@@ -17,12 +17,12 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-# "streamlit run dashboard/app.py" puts dashboard/ on the path, not the project root.
+# "streamlit run streamlit_dashboard/app.py" puts streamlit_dashboard/ on the path, not the project root.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from dashboard.evaluation.evaluate import evaluate  # noqa: E402
-from dashboard.evaluation.summary import RESOLUTIONS, _percentile, summarize  # noqa: E402  (one definition of "P95" for the whole project)
-from dashboard.storage import sources, store  # noqa: E402
+from streamlit_dashboard.evaluation.evaluate import evaluate  # noqa: E402
+from streamlit_dashboard.evaluation.summary import RESOLUTIONS, _percentile, summarize  # noqa: E402  (one definition of "P95" for the whole project)
+from streamlit_dashboard.storage import sources, store  # noqa: E402
 
 ACTION_LABELS = ["correct", "wrong", "judge failed"]  # the three verdicts the Turns table can show
 RESOLUTION_LABELS = ["resolved", "handed_off", "unresolved", "no request / judge failed", "not judged yet"]  # what _resolution_label can return

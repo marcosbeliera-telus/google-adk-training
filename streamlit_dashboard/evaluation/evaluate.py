@@ -1,9 +1,9 @@
 """Judges the saved conversations and stores the results (Phase 13).
 
 Usage:
-  python -m dashboard.evaluation.evaluate --source seeded            # the 50 seeded sessions
-  python -m dashboard.evaluation.evaluate --source sessions          # the ones made in adk web
-  python -m dashboard.evaluation.evaluate --source seeded --limit 3  # only the first 3 sessions
+  python -m streamlit_dashboard.evaluation.evaluate --source seeded            # the 50 seeded sessions
+  python -m streamlit_dashboard.evaluation.evaluate --source sessions          # the ones made in adk web
+  python -m streamlit_dashboard.evaluation.evaluate --source seeded --limit 3  # only the first 3 sessions
 
 Incremental: a turn or session that already has a result is skipped, and one
 whose judge failed (a 429 or a timeout from Fuel iX) is judged again. The
@@ -15,9 +15,9 @@ import asyncio
 import sqlite3
 from typing import Callable
 
-from dashboard.evaluation import judges
-from dashboard.storage import sources, store
-from dashboard.evaluation.summary import JUDGE_FAILED_PREFIX, summarize
+from streamlit_dashboard.evaluation import judges
+from streamlit_dashboard.storage import sources, store
+from streamlit_dashboard.evaluation.summary import JUDGE_FAILED_PREFIX, summarize
 
 PAUSE_BETWEEN_TURNS_S = 0.5  # Fuel iX answers 429 when hit too hard, and we don't retry
 

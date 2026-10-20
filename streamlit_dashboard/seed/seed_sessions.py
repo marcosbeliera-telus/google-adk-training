@@ -1,9 +1,9 @@
 """Creates sample conversations by playing scripted visitors through the real agent (Phase 13).
 
 Usage:
-  python -m dashboard.seed.seed_sessions              # 50 sessions
-  python -m dashboard.seed.seed_sessions --count 5    # the first 5, spread over all groups
-  python -m dashboard.seed.seed_sessions --reset      # delete the seeded database first
+  python -m streamlit_dashboard.seed.seed_sessions              # 50 sessions
+  python -m streamlit_dashboard.seed.seed_sessions --count 5    # the first 5, spread over all groups
+  python -m streamlit_dashboard.seed.seed_sessions --reset      # delete the seeded database first
 
 The sessions go to data/seeded_sessions.db, in the same format as the one
 `adk web` writes, so sources.load_turns(db_path=...) reads them unchanged.
@@ -33,8 +33,8 @@ from google.adk.runners import Runner
 from google.adk.sessions.sqlite_session_service import SqliteSessionService
 from google.genai import types
 
-from dashboard.seed.seed_scenarios import SCENARIOS
-from dashboard.storage.sources import SEEDED_DB_PATH
+from streamlit_dashboard.seed.seed_scenarios import SCENARIOS
+from streamlit_dashboard.storage.sources import SEEDED_DB_PATH
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 APP_NAME = "root_agent"

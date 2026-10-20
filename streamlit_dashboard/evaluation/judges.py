@@ -16,12 +16,12 @@ from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
-# Streamlit puts only dashboard/ on the path, and FuelIXLlm needs FUELIX_* from .env.
+# Streamlit puts only streamlit_dashboard/ on the path, and FuelIXLlm needs FUELIX_* from .env.
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 
-from dashboard.evaluation.judge_prompts import (  # noqa: E402
+from streamlit_dashboard.evaluation.judge_prompts import (  # noqa: E402
     ACTION_PROMPT,
     ACTION_RECHECK_PROMPT,
     HALLUCINATION_PROMPT,
@@ -31,7 +31,7 @@ from dashboard.evaluation.judge_prompts import (  # noqa: E402
 from root_agent.prompt import full_prompt  # noqa: E402
 from root_agent.shared.fuelix_llm import call_llm_model  # noqa: E402
 from root_agent.tools import AGENCY_INFO_PATH  # noqa: E402
-from dashboard.storage.sources import Turn  # noqa: E402
+from streamlit_dashboard.storage.sources import Turn  # noqa: E402
 
 JUDGE_MODEL = "gpt-4o-mini"
 AGENCY_TIMEZONE = ZoneInfo("America/Argentina/Buenos_Aires")

@@ -176,12 +176,12 @@ The project is done when the agent can handle these 7 queries (same list as "Get
   - **Latency P50 / P95 / P99** (per turn): from event timestamps, no judge.
 - **Steps**:
   - [x] Install `streamlit` and update `requirements.txt`.
-  - [x] `dashboard/storage/store.py`: create `data/evals.db` (`eval_runs`, `turn_results`, `session_results`).
-  - [x] `dashboard/storage/sources.py`: read `adk web` sessions from `root_agent/.adk/session.db` as turns (user message, tool calls and results, reply, latency). ADK stamps events when a model call starts, so an `after_model_callback` (`stamp_completion_after_model`) now records `completed_at`; sessions saved before it have `latency_exact = False`.
-  - [x] `dashboard/evaluation/judges.py`: Hallucination and Action Correctness per turn, using `FuelIXLlm` (prompts in `dashboard/evaluation/judge_prompts.py`).
-  - [x] `dashboard/evaluation/judges.py`: Resolution per session (`handed_off` is read from the tool results; the judge decides `resolved` / `unresolved`).
-  - [x] `dashboard/seed/seed_scenarios.py` and `dashboard/seed/seed_sessions.py`: play 50 scripted visitor scenarios (8 groups) through the real agent to create 50 sessions in `data/seeded_sessions.db` (isolated from `realty.db` with `REALTY_DB_PATH`, and with no emails sent), so the metrics have enough data.
-  - [x] `dashboard/app.py`: dark theme (`.streamlit/config.toml`), a sidebar with the source selector and the Evaluate button, and two tabs. Overview: indicator cards with a traffic light, charts, donuts and the table by group. Conversations: filters, the turns and sessions tables and a chat viewer with the judge's verdict on each reply. Evaluate only judges the turns and sessions that have no result yet; latency and counters need no judge, so they refresh on their own (`st.fragment`).
+  - [x] `streamlit_dashboard/storage/store.py`: create `data/evals.db` (`eval_runs`, `turn_results`, `session_results`).
+  - [x] `streamlit_dashboard/storage/sources.py`: read `adk web` sessions from `root_agent/.adk/session.db` as turns (user message, tool calls and results, reply, latency). ADK stamps events when a model call starts, so an `after_model_callback` (`stamp_completion_after_model`) now records `completed_at`; sessions saved before it have `latency_exact = False`.
+  - [x] `streamlit_dashboard/evaluation/judges.py`: Hallucination and Action Correctness per turn, using `FuelIXLlm` (prompts in `streamlit_dashboard/evaluation/judge_prompts.py`).
+  - [x] `streamlit_dashboard/evaluation/judges.py`: Resolution per session (`handed_off` is read from the tool results; the judge decides `resolved` / `unresolved`).
+  - [x] `streamlit_dashboard/seed/seed_scenarios.py` and `streamlit_dashboard/seed/seed_sessions.py`: play 50 scripted visitor scenarios (8 groups) through the real agent to create 50 sessions in `data/seeded_sessions.db` (isolated from `realty.db` with `REALTY_DB_PATH`, and with no emails sent), so the metrics have enough data.
+  - [x] `streamlit_dashboard/app.py`: dark theme (`.streamlit/config.toml`), a sidebar with the source selector and the Evaluate button, and two tabs. Overview: indicator cards with a traffic light, charts, donuts and the table by group. Conversations: filters, the turns and sessions tables and a chat viewer with the judge's verdict on each reply. Evaluate only judges the turns and sessions that have no result yet; latency and counters need no judge, so they refresh on their own (`st.fragment`).
   - [ ] Check each metric can drop, using a deliberately bad session.
-- ✅ `streamlit run dashboard/app.py` evaluates the saved sessions and the seeded ones, and stores the results in `data/evals.db`.
+- ✅ `streamlit run streamlit_dashboard/app.py` evaluates the saved sessions and the seeded ones, and stores the results in `data/evals.db`.
 - 🤔 Why keep the judge's reason next to every score?

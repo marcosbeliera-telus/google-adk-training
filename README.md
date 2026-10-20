@@ -131,7 +131,7 @@ These are the local ports the project uses. The model is reached over HTTPS at `
 | 8000 | `adk web` | Dev UI where you chat with the agent |
 | 1025 | Mailpit (SMTP) | Where the MCP server (`mailer.py`) sends the visit email (`SMTP_PORT`) |
 | 8025 | Mailpit (web) | Inbox where you read those emails |
-| 8501 | Streamlit | Evaluation dashboard (`streamlit run dashboard/app.py`; Streamlit's default port) |
+| 8501 | Streamlit | Evaluation dashboard (`streamlit run streamlit_dashboard/app.py`; Streamlit's default port) |
 
 The MCP server uses no port: the agent talks to it over stdio (stdin/stdout of the subprocess).
 
@@ -141,7 +141,7 @@ The MCP server uses no port: the agent talks to it over stdio (stdin/stdout of t
 ├── mcp_server/        # MCP server for the visit email (server.py, mailer.py, email_templates.py)
 ├── data/              # schema.sql, seed.py, realty.db; the dashboard adds seeded_sessions.db and evals.db (git-ignored)
 ├── knowledge_base/    # agency_info.txt
-├── dashboard/         # evaluation dashboard: seed/, storage/, evaluation/ and app.py (see dashboard/README.md)
+├── streamlit_dashboard/         # evaluation dashboard: seed/, storage/, evaluation/ and app.py (see streamlit_dashboard/README.md)
 ├── .streamlit/        # config.toml: the dashboard's dark theme
 ├── files/             # the dashboard demo GIF used by this README
 └── .env               # FUELIX_API_KEY, FUELIX_BASE_URL, FUELIX_MODEL, SMTP_* (optional)
@@ -152,9 +152,9 @@ The MCP server uses no port: the agent talks to it over stdio (stdin/stdout of t
 The agent is judged by our own LLM judge (`gpt-4o-mini` through `FuelIXLlm`) and shown in a Streamlit dashboard. ADK's `adk eval` is not used: its default judge is Gemini, which isn't connected here.
 
 ```bash
-python -m dashboard.seed.seed_sessions          # (optional) create the 50 sample conversations
-python -m dashboard.evaluation.evaluate         # (optional) judge them from the terminal
-streamlit run dashboard/app.py                  # the dashboard, at http://localhost:8501
+python -m streamlit_dashboard.seed.seed_sessions          # (optional) create the 50 sample conversations
+python -m streamlit_dashboard.evaluation.evaluate         # (optional) judge them from the terminal
+streamlit run streamlit_dashboard/app.py                  # the dashboard, at http://localhost:8501
 ```
 Run from the project root. The **Evaluate** button in the app does the same as the terminal command, and judges only what has no result yet. Results are stored in `data/evals.db`.
 
@@ -176,7 +176,7 @@ Run from the project root. The **Evaluate** button in the app does the same as t
 | Resolution rate | per session | `resolved`, `handed_off` (read from the tool results) or `unresolved`. |
 | Latency P50 / P95 / P99 | per turn | From the session time stamps, no judge. |
 
-Every score keeps the judge's reason. The conversations come from `seeded` (the 50 scripted scenarios, run on a throwaway copy of the database, with the emails going to a local server that discards them) or `sessions` (your `adk web` chats). More in [dashboard/](dashboard/README.md).
+Every score keeps the judge's reason. The conversations come from `seeded` (the 50 scripted scenarios, run on a throwaway copy of the database, with the emails going to a local server that discards them) or `sessions` (your `adk web` chats). More in [streamlit_dashboard/](streamlit_dashboard/README.md).
 
 ## Documentation
 

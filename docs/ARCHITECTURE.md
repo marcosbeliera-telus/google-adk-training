@@ -1,6 +1,6 @@
 # Architecture
 
-How the Realty Agent works end to end, and why it is built this way. For the step-by-step plan see [ROADMAP.md](ROADMAP.md); for the chronological log see [planning.md](planning.md).
+How the Realty Agent works end to end, and why it is built this way. For the step-by-step plan see [ROADMAP.md](ROADMAP.md); for the chronological log see the Session log in `CLAUDE.md`.
 
 ## Index
 
@@ -70,7 +70,7 @@ Booking and closing carry the same callbacks as the root (ADK doesn't inherit th
 | Tools | Email | `mcp_server/mailer.py`, `mcp_server/email_templates.py` | Sends the visit confirmation over SMTP; the text is constants in `email_templates.py`. |
 | Data | Database | `data/schema.sql`, `data/seed.py` | SQLite schema and a deterministic sample dataset. |
 | Data | Knowledge base | `knowledge_base/agency_info.txt` | Agency facts: hours, contact, services, FAQ. |
-| Evaluation | Dashboard | `dashboard/` | Seeds sample conversations, judges them with our own LLM judge, stores the results in `data/evals.db` and shows them in Streamlit (see section 8). |
+| Evaluation | Dashboard | `streamlit_dashboard/` | Seeds sample conversations, judges them with our own LLM judge, stores the results in `data/evals.db` and shows them in Streamlit (see section 8). |
 
 ## 3. Life of a request
 
@@ -279,7 +279,7 @@ erDiagram
 
 ## 8. Evaluation
 
-The agent is evaluated by the dashboard in `dashboard/` with our own LLM judge (`adk eval` is not used: its default judge is Gemini, which isn't connected). It judges whole conversations: what the agent really answered, which tools it called and how long it took. Usage and the app are in `dashboard/README.md`.
+The agent is evaluated by the dashboard in `streamlit_dashboard/` with our own LLM judge (`adk eval` is not used: its default judge is Gemini, which isn't connected). It judges whole conversations: what the agent really answered, which tools it called and how long it took. Usage and the app are in `streamlit_dashboard/README.md`.
 
 ```mermaid
 flowchart LR
@@ -292,7 +292,7 @@ flowchart LR
     EV --> J[evaluation/judges.py<br/>3 LLM judges]
     J --> ST[(data/evals.db)]
     ST --> SM[evaluation/summary.py]
-    SM --> APP[dashboard/app.py<br/>Streamlit]
+    SM --> APP[streamlit_dashboard/app.py<br/>Streamlit]
     SRC -. latency, counters, no judge .-> APP
 ```
 

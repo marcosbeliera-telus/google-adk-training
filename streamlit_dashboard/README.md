@@ -5,7 +5,7 @@ Evaluates the agent's conversations with our own LLM judge and shows the results
 The folders follow the order of the pipeline:
 
 ```
-dashboard/
+streamlit_dashboard/
 ├── seed/         1. create sample conversations
 │   ├── seed_scenarios.py   scripted visitor scenarios (constants only)
 │   └── seed_sessions.py    plays them through the real agent -> data/seeded_sessions.db
@@ -30,9 +30,9 @@ dashboard/
 
 ## Commands
 ```bash
-python -m dashboard.seed.seed_sessions --count 5     # sample sessions (--reset starts clean)
-python -m dashboard.evaluation.evaluate --source seeded   # judge them (--source sessions for adk web ones)
-streamlit run dashboard/app.py                       # the dashboard, at http://localhost:8501
+python -m streamlit_dashboard.seed.seed_sessions --count 5     # sample sessions (--reset starts clean)
+python -m streamlit_dashboard.evaluation.evaluate --source seeded   # judge them (--source sessions for adk web ones)
+streamlit run streamlit_dashboard/app.py                       # the dashboard, at http://localhost:8501
 ```
 
 Databases (all in `data/`, gitignored): `seeded_sessions.db` (sample conversations), `evals.db` (judge results).

@@ -1,4 +1,4 @@
-# Theme of the evaluation dashboard (streamlit run dashboard/app.py).
+# Theme of the evaluation dashboard (streamlit run streamlit_dashboard/app.py).
 # Streamlit reads this file when it is started from the project root.
 [theme]
 base = "dark"

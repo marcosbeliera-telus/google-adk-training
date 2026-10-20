@@ -4,8 +4,6 @@
 __pycache__/
 *.pyc
 .adk/
-PLAN.md
-docs/planning.md
 docs/ROADMAP.md
 
 # adk eval: kept locally, not part of the project's evaluation (the Streamlit dashboard is)
@@ -18,3 +16,6 @@ CLAUDE.md
 
 scripts.ipynb
 venv/
+
+# DBeaver project file
+.project
