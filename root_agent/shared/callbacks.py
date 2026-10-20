@@ -16,16 +16,6 @@ from .guardrails import CLASSIFIER_PROMPT, INJECTION_NOTICE, SESSION_ENDED_NOTIC
 
 logger = logging.getLogger(__name__)
 
-# ADK doesn't inherit callbacks from the parent: every agent gets the same ones.
-AGENT_CALLBACKS = {
-    "before_model_callback": [block_after_end_before_model, detect_injection_before_model],
-    "after_model_callback": [mark_feedback_asked_after_model, stamp_completion_after_model],
-    "before_tool_callback": [validate_email_before_tool, lock_confirmation_before_tool, validate_feedback_before_tool, require_feedback_before_end_tool],
-    "after_tool_callback": save_state_after_tool,
-}
-
-# =========================== - ===========================
-
 def _unwrap(tool_response: Any) -> dict:
   """Opens the envelope MCP tools put around their result.
 
@@ -382,3 +372,10 @@ def stamp_completion_after_model(callback_context: CallbackContext, llm_response
 
 # =========================== - ===========================
 
+# ADK doesn't inherit callbacks from the parent: every agent gets the same ones.
+AGENT_CALLBACKS = {
+    "before_model_callback": [block_after_end_before_model, detect_injection_before_model],
+    "after_model_callback": [mark_feedback_asked_after_model, stamp_completion_after_model],
+    "before_tool_callback": [validate_email_before_tool, lock_confirmation_before_tool, validate_feedback_before_tool, require_feedback_before_end_tool],
+    "after_tool_callback": save_state_after_tool,
+}
