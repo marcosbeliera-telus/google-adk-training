@@ -96,6 +96,6 @@ def today_block() -> str:
       + calendar
       + "\nTake weekdays and dates only from this calendar; never compute them yourself.\n"
       + "Resolve \"tomorrow\" or \"next Tuesday\" (the first such day after today) with it.\n"
-      + "If the visitor's date and weekday don't match, say so using the calendar. Never guess the year.\n"
+      + "Never guess the year.\n"
       + "</today>\n"
   )

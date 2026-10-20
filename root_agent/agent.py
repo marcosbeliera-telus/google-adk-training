@@ -1,5 +1,5 @@
 from google.adk.agents import Agent  # the agent itself (root_agent)
-from google.adk.agents.readonly_context import ReadonlyContext  # read-only session view passed to build_instruction (state["email"])
+from google.adk.agents.readonly_context import ReadonlyContext  # read-only session view passed to full_system_prompt (state["email"])
 
 from .prompt import ROOT_PROMPT  # the root agent's rules
 from .shared.callbacks import AGENT_CALLBACKS  # callbacks every agent registers

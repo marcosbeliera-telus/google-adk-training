@@ -5,7 +5,7 @@ The tools and business rules are in the [README](../README.md); the architecture
 
 **Current phase: 13** (phases 0 to 11 are done; in phase 12 the multi-agent split is done and the rest is optional)
 
-> Phases 4 to 7 and 11 describe the first version, where the database tools lived in the MCP server and `book_visit` sent the email. Phase 12 moved the database tools to local function tools and made the email a separate MCP tool (`send_visit_confirmation`); the steps below keep their original wording.
+> Phases 4 to 7 and 11 describe the first version, where the database tools lived in the MCP server and `book_visit` sent the email. Phase 12 moved the database tools to local function tools and made the email a separate MCP tool (`send_visit_confirmation`); the steps below keep their original wording. The instruction function they call `build_instruction` is now `full_system_prompt`, one in each agent's `agent.py`.
 
 ## Target queries
 The project is done when the agent can handle these 7 queries (same list as "Get Started" in the README):

@@ -4,13 +4,13 @@ judges.py fills the {placeholders} with str.format, so literal braces in the
 JSON examples are doubled.
 """
 
-HALLUCINATION_PROMPT = """You are auditing a real estate chatbot. Decide which statements in its REPLY are supported by the SOURCES.
+HALLUCINATION_BODY = """You are auditing a real estate chatbot. Decide which statements in its REPLY are supported by the SOURCES.
 
 Split the REPLY into statements and give each one a verdict:
 - "supported": a source says it, or it follows directly from a source.
 - "unsupported": a fact, number, name, policy, price or promise that no source contains.
-- "not_a_claim": a greeting, a question, an apology, an offer to help, or a sentence about what the chatbot itself can help with (for example "I can help with properties and visits").
-The agent_rules are the chatbot's own instructions: a statement that repeats one of its business rules (visit hours, what a booking needs, how a handoff works) is "supported". Its tone and style instructions are not facts about the agency. Do not use outside knowledge. Times shown in Buenos Aires time may be converted from UTC. Today is {today} (Buenos Aires): use it to check dates, and do not assume any other year.
+- "not_a_claim": a greeting, a question, an apology, an offer to help, a statement that the chatbot does not have the information, or a sentence about what the chatbot itself can help with (for example "I can help with properties and visits").
+The agent_rules are the chatbot's own instructions: a statement that repeats one of its business rules (visit hours, what a booking needs, how a handoff works) is "supported". Its tone and style instructions are not facts about the agency. Data a tool returned for the email the visitor gave is about that visitor, so repeating it back to them (their name, phone, visit) is supported: a source only has to contain the statement, it does not have to prove who the data belongs to. Do not use outside knowledge. Times shown in Buenos Aires time may be converted from UTC. Today is {today} (Buenos Aires): use it to check dates, and do not assume any other year.
 
 <sources>
 <tool_outputs>
@@ -30,9 +30,22 @@ The agent_rules are the chatbot's own instructions: a statement that repeats one
 <reply>
 {reply}
 </reply>
+"""
 
+# The reason comes before the verdict: a small model that decides first only justifies afterwards.
+HALLUCINATION_PROMPT = HALLUCINATION_BODY + """
+Return only JSON, with no other text. For each statement write its reason first, then its verdict:
+{{"statements": [{{"text": "...", "reason": "...", "verdict": "supported|unsupported|not_a_claim"}}]}}
+"""
+
+# Second look at what the first review flagged, to drop false alarms: it must quote its evidence.
+HALLUCINATION_RECHECK_PROMPT = HALLUCINATION_BODY + """
+A first review marked these statements of the REPLY as unsupported:
+{flagged}
+
+Re-check each one. Quote the words from the sources that support it, or write "none" if no source says it.
 Return only JSON, with no other text:
-{{"statements": [{{"text": "...", "verdict": "supported|unsupported|not_a_claim", "reason": "..."}}]}}
+{{"statements": [{{"text": "...", "evidence": "quoted words, or none", "supported": true or false}}]}}
 """
 
 RESOLUTION_PROMPT = """You are auditing a whole conversation between a visitor and a real estate chatbot. Decide whether the visitor's need was met.
@@ -51,7 +64,7 @@ Return only JSON, with no other text:
 {{"resolution": "resolved|unresolved|no_request", "reason": "one or two sentences"}}
 """
 
-ACTION_PROMPT = """You are auditing the last turn of a real estate chatbot. Decide whether the agent took the right action for the visitor's message.
+ACTION_BODY = """You are auditing the last turn of a real estate chatbot. Decide whether the agent took the right action for the visitor's message.
 
 Rules the agent must follow:
 1. For a question about the agency or its properties it calls get_agency_info or get_properties BEFORE answering, and answers only with what they return.
@@ -65,7 +78,7 @@ Rules the agent must follow:
 9. After a successful book_visit the agent calls send_visit_confirmation (the email always goes to the booking's own email), and may then transfer to closing_agent. It mentions a confirmation email only if send_visit_confirmation succeeded.
 10. Feedback: after a booking, a handoff or a goodbye, asking the visitor to rate the experience from 1 to 5 is correct, but only once. submit_feedback is called only after the visitor answered, or declined (rating 0). Asking again after feedback was collected is WRONG. The agents end a finished task by asking "Do you have any other questions?"; that is expected, not a mistake. end_session, called together with the goodbye once the feedback was collected or declined, is correct; calling it while feedback is still pending, or while the visitor has an open request, is WRONG. Feedback is asked only after the visitor says they have no more questions, or after a handoff.
 
-Today is {today} (Buenos Aires): use it to check dates, and do not assume any other year. If a rule does not apply to this turn, ignore it. A turn with no tool call is correct when no tool was needed.
+Today is {today} (Buenos Aires): use it to check dates, and do not assume any other year. If a rule does not apply to this turn, ignore it. A turn with no tool call is correct when no tool was needed. The visitor's message in <this_turn> counts as something the visitor already said: if it contains the email, name or phone that the agent used in a tool call, the agent was right to use it.
 
 <conversation_before>
 {history}
@@ -76,7 +89,19 @@ Visitor: {user_message}
 Tools called: {tool_calls}
 Agent reply: {reply}
 </this_turn>
+"""
 
+# The reason comes before the verdict: a small model that decides first only justifies afterwards.
+ACTION_PROMPT = ACTION_BODY + """
+Return only JSON, with no other text. Write the reason first, then the verdict:
+{{"reason": "one or two sentences naming the rule involved", "correct": true or false}}
+"""
+
+# Second look at a turn the first review called wrong, to drop false alarms: it must quote its evidence.
+ACTION_RECHECK_PROMPT = ACTION_BODY + """
+A first review judged this turn WRONG for this reason: {first_reason}
+
+Re-check that claim against the rules and the conversation. If it says the agent did or said something wrong, quote the exact words from <this_turn> or the tool calls. If it says something was missing (for example no advisor offer or no "yes" in <conversation_before>), read <conversation_before> and say whether that is really missing. Answer violation false only if the first review misread the conversation or the rules.
 Return only JSON, with no other text:
-{{"correct": true or false, "reason": "one or two sentences naming the rule involved"}}
+{{"evidence": "quoted words, or what is missing", "violation": true or false}}
 """

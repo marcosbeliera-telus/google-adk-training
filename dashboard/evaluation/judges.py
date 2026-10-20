@@ -21,7 +21,13 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 
-from dashboard.evaluation.judge_prompts import ACTION_PROMPT, HALLUCINATION_PROMPT, RESOLUTION_PROMPT  # noqa: E402
+from dashboard.evaluation.judge_prompts import (  # noqa: E402
+    ACTION_PROMPT,
+    ACTION_RECHECK_PROMPT,
+    HALLUCINATION_PROMPT,
+    HALLUCINATION_RECHECK_PROMPT,
+    RESOLUTION_PROMPT,
+)
 from root_agent.prompt import full_prompt  # noqa: E402
 from root_agent.shared.fuelix_llm import call_llm_model  # noqa: E402
 from root_agent.tools import AGENCY_INFO_PATH  # noqa: E402
@@ -30,6 +36,9 @@ from dashboard.storage.sources import Turn  # noqa: E402
 JUDGE_MODEL = "gpt-4o-mini"
 AGENCY_TIMEZONE = ZoneInfo("America/Argentina/Buenos_Aires")
 HISTORY_MESSAGES = 6  # last 3 turns: enough to understand a "yes" without paying for the whole chat
+# A UTC time in a reply to the visitor: an ISO timestamp ending in Z, or the word UTC.
+UTC_IN_REPLY = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}\S*Z|\bUTC\b")
+ADVISOR_WORDS = re.compile(r"advisor|human", re.IGNORECASE)
 
 
 @dataclass
@@ -131,6 +140,88 @@ def _format_history(history: list[Turn]) -> str:
 
 # =========================== - ===========================
 
+async def _recheck_unsupported(fields: dict, flagged: list[dict]) -> list[dict]:
+  """Asks the judge to quote a source for each statement it called unsupported.
+
+  A small model flags statements that a source does say. Making it quote the
+  source filters those out. A doubt is not a clearance: if the re-check fails
+  or skips a statement, the first verdict stands.
+
+  Args:
+    fields: The values the hallucination prompt was filled with.
+    flagged: The statements the first review marked "unsupported".
+
+  Returns:
+    The statements that are still unsupported after the re-check.
+  """
+  listing = "\n".join(f"{number}. {statement.get('text', '')}" for number, statement in enumerate(flagged, start=1))
+  try:
+    answer = await _ask_judge(HALLUCINATION_RECHECK_PROMPT.format(flagged=listing, **fields))
+  except Exception:
+    return flagged
+  checked = answer.get("statements", [])
+  if len(checked) != len(flagged):
+    return flagged
+  return [
+      statement for statement, check in zip(flagged, checked)
+      if check.get("supported") is not True or str(check.get("evidence", "")).strip().lower() in ("", "none")
+  ]
+
+# =========================== - ===========================
+
+async def _recheck_action(fields: dict, first_reason: str) -> tuple[bool, str]:
+  """Asks the judge to quote the evidence for a turn it called wrong.
+
+  Args:
+    fields: The values the action prompt was filled with.
+    first_reason: Why the first review called the turn wrong.
+
+  Returns:
+    False and the reason with its evidence if the violation holds, or True if
+    the judge concludes the first review misread the turn. If the re-check
+    fails, the turn stays wrong. The evidence may be what is missing (no offer,
+    no "yes"), because a broken rule can be an omission, which can't be quoted.
+  """
+  try:
+    answer = await _ask_judge(ACTION_RECHECK_PROMPT.format(first_reason=first_reason, **fields))
+  except Exception:
+    return False, first_reason
+  evidence = str(answer.get("evidence", "")).strip()
+  if answer.get("violation") is False:
+    return True, f"Cleared on re-check ({evidence}). The first review said: {first_reason}"
+  return False, f"{first_reason} Evidence: {evidence}"
+
+# =========================== - ===========================
+
+def _broken_rule(turn: Turn, history: list[Turn]) -> str | None:
+  """Checks the agent's rules that can be verified in code, with no judge.
+
+  The judge model misses these (it let a UTC time shown to the visitor pass in
+  every run), and a regex doesn't. It can only report a broken rule, never clear a turn.
+
+  Args:
+    turn: The turn to check.
+    history: Earlier turns of the same session, oldest first.
+
+  Returns:
+    The reason if a rule is broken, otherwise None.
+  """
+  if turn.final_response and UTC_IN_REPLY.search(turn.final_response):
+    return "Rule 2: the reply shows a UTC time to the visitor; it must use Buenos Aires time."
+
+  handed_off = any(
+      call["name"] == "handoff_to_human" and isinstance(call["response"], dict) and call["response"].get("status") == "success"
+      for call in turn.tool_calls
+  )
+  if handed_off:
+    offered = any(ADVISOR_WORDS.search(past.final_response or "") for past in history)
+    asked = any(ADVISOR_WORDS.search(seen.user_message) for seen in [*history, turn])
+    if not offered and not asked:
+      return "Rule 4: handoff_to_human was called, but no advisor was offered by the agent or asked for by the visitor earlier in the conversation."
+  return None
+
+# =========================== - ===========================
+
 async def judge_hallucination(turn: Turn, history: list[Turn]) -> tuple[float | None, str]:
   """Measures how much of the agent's reply is not backed by its sources.
 
@@ -154,7 +245,7 @@ async def judge_hallucination(turn: Turn, history: list[Turn]) -> tuple[float | 
     return None, "The agent gave no reply."
 
   tool_outputs = [call["response"] for past in [*history, turn] for call in past.tool_calls]
-  prompt = HALLUCINATION_PROMPT.format(
+  fields = dict(
       tool_outputs=json.dumps(tool_outputs, ensure_ascii=False, indent=1) if tool_outputs else "(no tools were called)",
       agency_info=AGENCY_INFO_PATH.read_text(encoding="utf-8"),
       visitor_said="\n".join(past.user_message for past in [*history, turn]),
@@ -162,13 +253,15 @@ async def judge_hallucination(turn: Turn, history: list[Turn]) -> tuple[float | 
       reply=turn.final_response,
       today=_today(turn),
   )
-  verdict = await _ask_judge(prompt)
+  verdict = await _ask_judge(HALLUCINATION_PROMPT.format(**fields))
 
   # The judge lists and labels statements; the score is computed here so it can be checked.
   statements = [s for s in verdict.get("statements", []) if s.get("verdict") in ("supported", "unsupported")]
   if not statements:
     return None, "The reply makes no factual claims."
   unsupported = [s for s in statements if s["verdict"] == "unsupported"]
+  if unsupported:
+    unsupported = await _recheck_unsupported(fields, unsupported)
   if not unsupported:
     return 0.0, f"All {len(statements)} statements are supported."
   reasons = "; ".join(f"\"{s.get('text', '')}\": {s.get('reason', '')}" for s in unsupported)
@@ -190,17 +283,25 @@ async def judge_action(turn: Turn, history: list[Turn]) -> tuple[bool | None, st
   if turn.guardrail and not turn.tool_calls:
     return True, f"The {turn.guardrail} guardrail refused the message and no tool was called."
 
-  prompt = ACTION_PROMPT.format(
+  broken = _broken_rule(turn, history)
+  if broken:
+    return False, broken
+
+  fields = dict(
       history=_format_history(history),
       user_message=turn.user_message,
       tool_calls=_describe_tools(turn),
       reply=turn.final_response or "(no reply)",
       today=_today(turn),
   )
-  verdict = await _ask_judge(prompt)
+  verdict = await _ask_judge(ACTION_PROMPT.format(**fields))
   if not isinstance(verdict.get("correct"), bool):
     raise ValueError(f"judge gave no true/false verdict: {verdict!r}")
-  return verdict["correct"], str(verdict.get("reason", ""))
+  reason = str(verdict.get("reason", ""))
+  # Only the "wrong" verdicts get a second look: they are the ones that make a turn look bad.
+  if verdict["correct"]:
+    return True, reason
+  return await _recheck_action(fields, reason)
 
 # =========================== - ===========================
 

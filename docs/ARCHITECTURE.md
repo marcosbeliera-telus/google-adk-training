@@ -36,7 +36,7 @@ flowchart LR
     B -- transfer_to_agent --> C
     B -. next message always goes to the root .-> A
     C -. properties and visits only .-> A
-    A -- build_instruction --> I[Instruction<br/>XML + agency + visitor + signal + feedback]
+    A -- full_system_prompt --> I[Instruction<br/>XML + agency + visitor + signal + feedback]
     A -- before_model_callback --> G[Injection classifier<br/>detect_injection_before_model]
     G --> M
     A <--> M[FuelIXLlm<br/>BaseLlm connector]
@@ -80,7 +80,7 @@ A booking turn, after the visitor has already seen a property list and `booking_
 sequenceDiagram
     actor V as Visitor
     participant ADK as ADK runner
-    participant BI as build_booking_instruction
+    participant BI as full_system_prompt (booking)
     participant LLM as FuelIXLlm → Fuel iX
     participant BC as before_tool_callbacks
     participant T as book_visit (local)
@@ -124,7 +124,7 @@ What the code doesn't say by itself: ADK behaviors that cost time, and why thing
 
 ### 4.1 Instruction
 
-`instruction` is a function in each of the three agents (`build_instruction`, `build_booking_instruction`, `build_closing_instruction`), not a string. ADK evaluates a string once, but the date and the visitor's email change on every call. Each joins its own static XML prompt (`prompt.py` of the agent) with pieces from `shared/instructions.py`: `<agency>` (root only: a summary read from the knowledge base, which is the single source of truth), `<visitor>` (only if `state["email"]` exists), `<handoff_signal>` (only after a complaint or legal flag), `<feedback_status>` and `<today>` (booking only, the one agent that converts visit times).
+`instruction` is a function in each of the three agents (`full_system_prompt`, defined in each agent's `agent.py`), not a string. ADK evaluates a string once, but the date and the visitor's email change on every call. Each joins its own static XML prompt (`prompt.py` of the agent) with pieces from `shared/instructions.py`: `<agency>` (root only: a summary read from the knowledge base, which is the single source of truth), `<visitor>` (only if `state["email"]` exists), `<handoff_signal>` (only after a complaint or legal flag), `<feedback_status>` and `<today>` (booking only, the one agent that converts visit times).
 
 - **`{email?}` doesn't work.** For an instruction function ADK sets `bypass_state_injection=True`, so the state is read with `context.state.get("email")`.
 - **Prompt caching.** Stable content first, volatile blocks last, and the time has hour granularity (`%H:00`).
@@ -284,7 +284,7 @@ The agent is evaluated by the dashboard in `dashboard/` with our own LLM judge (
 ```mermaid
 flowchart LR
     SC[seed_scenarios.py<br/>50 scripted visitors] --> SS[seed_sessions.py]
-    SS -- real agent, copy of realty.db, no emails --> SD[(data/seeded_sessions.db)]
+    SS -- real agent, copy of realty.db, emails to a local sink --> SD[(data/seeded_sessions.db)]
     AW[adk web chats] --> WD[(root_agent/.adk/session.db)]
     SD --> SRC[storage/sources.py<br/>events to Turn objects]
     WD --> SRC
@@ -297,13 +297,13 @@ flowchart LR
 ```
 
 - **Sources.** Both read an ADK session database. A turn is the visitor's message, the tools called with their results, the reply and the latency (events grouped by `invocation_id`).
-- **Seeded conversations.** 50 scripted visitors in 8 groups run through the **real** `root_agent`, so only the visitor is scripted. The seed copies `realty.db` (`REALTY_DB_PATH`) and blanks `SMTP_*` (blank, not deleted, because `agent.py` calls `load_dotenv()`). Ids `seed-001`...`seed-050`, so a rerun redoes only unfinished ones.
+- **Seeded conversations.** 50 scripted visitors in 8 groups run through the **real** `root_agent`, so only the visitor is scripted. The seed copies `realty.db` (`REALTY_DB_PATH`) and starts a tiny local SMTP server that accepts and discards every email, pointing `SMTP_*` at it before the agent is imported (so the email step succeeds as in production and nothing leaves the machine; with no SMTP at all the email tool always failed and the judges flagged it). Ids `seed-001`...`seed-050`, so a rerun redoes only unfinished ones.
 - **Incremental, history kept.** `evaluate()` judges only what has no result; a failed judgment is stored as `Judge failed: ...` and retried by the next run (no retry inside a run). Results are only added and each read takes the newest row. They live in `data/evals.db`, apart from `realty.db` because `seed.py` deletes that one.
 
 | Metric | Level | How |
 |---|---|---|
-| Hallucination | per turn | The judge labels each statement `supported`, `unsupported` or `not_a_claim` against the session's tool outputs, `agency_info.txt`, what the visitor said and the agent's system prompt. The score is the share of unsupported statements, **computed in code**. No claims, no score. |
-| Action correctness | per turn | The judge checks the turn against the agent's rules (a hand-written copy in `judge_prompts.py`). A guardrail refusal is correct without asking the judge. |
+| Hallucination | per turn | The judge labels each statement `supported`, `unsupported` or `not_a_claim` against the session's tool outputs, `agency_info.txt`, what the visitor said and the agent's system prompt. The reason is written before the verdict, and every statement marked unsupported gets a re-check where the judge must quote the source that supports it (if it can't, it stays unsupported). The score is the share of unsupported statements, **computed in code**. No claims, no score. |
+| Action correctness | per turn | The judge checks the turn against the agent's rules (a hand-written copy in `judge_prompts.py`). A guardrail refusal is correct without asking the judge. The reason is written before the verdict, and a turn called wrong gets a re-check that must quote the evidence, or say what is missing (no offer, no "yes"), and clears the turn only if the first review misread it. Two rules are checked in code first, without the model: no UTC time in a reply, and no `handoff_to_human` unless an advisor was offered or asked for earlier. |
 | Resolution | per session | `handed_off` is a **fact** read from the tool results. Otherwise the judge says `resolved`, `unresolved` or `no_request` (only greetings; left out of the rate). |
 | Latency P50/P95/P99 | per turn | From `completed_at` (4.4). Older turns without it are left out. |
 
@@ -311,6 +311,7 @@ flowchart LR
 - Correct replies were flagged: greetings counted as hallucinations, and statements repeating the agent's own rules were unsupported because the judge didn't see them. Fixes: `not_a_claim`, and the rules, the agency file and earlier tool outputs as sources.
 - The action judge applied the UTC rule to a turn with no tool call; it now concerns only `book_visit`'s `visit_datetime`.
 - Resolution called correct conversations unresolved when the agent explained why something can't be done, and labeled off-topic questions "no request". Both now count, but "I don't have that information" is not an explanation.
+- **Measured on 15 real turns, 5 runs each, plus 4 deliberately bad turns** (`UTC shown`, `handoff without a yes`, `invented facts`, `false "email sent" claim`). The reason-first order, two prompt clarifications and the re-check cut the false alarms from 4/75 to 1/75 (action) and from 4/75 to 1/75 (hallucination), but the judge model still missed two real errors (a handoff without a "yes" in 2 of 5 runs, UTC shown to the visitor in 0 of 5): its first review doesn't flag them, so no prompt fixes that. Those two rules are now checked in code (`_broken_rule` in `judges.py`: a regex for UTC in the reply, and a handoff with no advisor offered or asked for earlier), and all four bad turns are caught 5 of 5. The code checks can only report a broken rule, never clear a turn. Rules that need judgment (an answer that follows from the tool output, feedback asked only once) still depend on the model.
 - The judges also found real defects: wrong weekdays (fixed with the calendar), "I don't have that information" for answerable questions, and UTC shown to the visitor.
 
 ## 9. Key decisions

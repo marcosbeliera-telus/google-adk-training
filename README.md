@@ -176,7 +176,7 @@ Run from the project root. The **Evaluate** button in the app does the same as t
 | Resolution rate | per session | `resolved`, `handed_off` (read from the tool results) or `unresolved`. |
 | Latency P50 / P95 / P99 | per turn | From the session time stamps, no judge. |
 
-Every score keeps the judge's reason. The conversations come from `seeded` (the 50 scripted scenarios, run on a throwaway copy of the database with no emails sent) or `sessions` (your `adk web` chats). More in [dashboard/](dashboard/README.md).
+Every score keeps the judge's reason. The conversations come from `seeded` (the 50 scripted scenarios, run on a throwaway copy of the database, with the emails going to a local server that discards them) or `sessions` (your `adk web` chats). More in [dashboard/](dashboard/README.md).
 
 ## Documentation
 

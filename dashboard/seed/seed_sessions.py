@@ -11,8 +11,9 @@ The sessions go to data/seeded_sessions.db, in the same format as the one
 Safe to re-run: a session that already has all its turns is skipped, and one
 that failed or was cut short (for example by a 429 from Fuel iX) is redone.
 
-The agent's tools write to a throwaway copy of realty.db and no emails are
-sent, so the real bookings and handoffs are never touched.
+The agent's tools write to a throwaway copy of realty.db and the confirmation
+emails go to a local SMTP server that discards them, so the real bookings and
+handoffs are never touched and nothing leaves the machine.
 """
 
 import argparse
@@ -55,7 +56,8 @@ def _setup_environment() -> tempfile.TemporaryDirectory:
 
   The booking agent builds its MCP subprocess settings (the SMTP_* variables)
   when it is imported, so this has to happen first: the tools get a copy of
-  realty.db, and the SMTP settings are dropped so no email goes out.
+  realty.db, and the SMTP settings from .env are blanked (_start_smtp_sink
+  then points them at a local server).
 
   Returns:
     The temporary directory that holds the database copy; the caller keeps it
@@ -72,6 +74,51 @@ def _setup_environment() -> tempfile.TemporaryDirectory:
   os.environ["REALTY_DB_PATH"] = str(database_copy)
   sys.path.insert(0, str(ROOT))
   return workdir
+
+# =========================== - ===========================
+
+async def _smtp_sink(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+  """Speaks just enough SMTP to accept an email and throw it away.
+
+  Args:
+    reader: The client's side of the connection.
+    writer: Where the replies go.
+  """
+  writer.write(b"220 seed sink\r\n")
+  in_message = False
+  while line := await reader.readline():
+    if in_message:
+      if line == b".\r\n":
+        in_message = False
+        writer.write(b"250 discarded\r\n")
+    elif line[:4].upper() == b"DATA":
+      in_message = True
+      writer.write(b"354 end with a line holding only a dot\r\n")
+    elif line[:4].upper() == b"QUIT":
+      writer.write(b"221 bye\r\n")
+      break
+    else:
+      writer.write(b"250 ok\r\n")
+    await writer.drain()
+  writer.close()
+
+# =========================== - ===========================
+
+async def _start_smtp_sink() -> asyncio.Server:
+  """Starts a local SMTP server that discards every email and points SMTP_* at it.
+
+  The confirmation email is a separate tool the agent calls, so with no SMTP it
+  always fails and the judges see a failed step. With the sink it succeeds, as
+  in production, and nothing leaves the machine. Must run before the agent is imported.
+
+  Returns:
+    The running server; the caller closes it at the end.
+  """
+  server = await asyncio.start_server(_smtp_sink, "127.0.0.1", 0)
+  os.environ["SMTP_HOST"] = "127.0.0.1"
+  os.environ["SMTP_PORT"] = str(server.sockets[0].getsockname()[1])
+  os.environ["SMTP_FROM"] = "seed@example.com"
+  return server
 
 # =========================== - ===========================
 
@@ -213,6 +260,7 @@ async def main(count: int, reset: bool) -> int:
     SEEDED_DB_PATH.unlink(missing_ok=True)
 
   workdir = _setup_environment()
+  smtp_sink = await _start_smtp_sink()
   # A failed turn makes ADK log a long traceback; this script reports it in one line.
   for noisy_logger in ("google_adk", "opentelemetry"):
     logging.getLogger(noisy_logger).setLevel(logging.CRITICAL)
@@ -247,6 +295,7 @@ async def main(count: int, reset: bool) -> int:
       await asyncio.sleep(PAUSE_BETWEEN_SESSIONS_S)
   finally:
     await runner.close()
+    smtp_sink.close()
     workdir.cleanup()
 
   print(f"\nPlayed {done}, skipped {skipped}, failed {len(failed)} {failed or ''}".rstrip())
