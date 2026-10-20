@@ -1,4 +1,4 @@
-"""Prompts of the LLM judges (Phase 13). Constants only, like realty_agent/prompts.py.
+"""Prompts of the LLM judges (Phase 13). Constants only, like root_agent/prompt.py.
 
 judges.py fills the {placeholders} with str.format, so literal braces in the
 JSON examples are doubled.
@@ -61,6 +61,9 @@ Rules the agent must follow:
 5. If the answer is not in the tool results, the agent says it has no information and offers an advisor, then waits. It must not call handoff_to_human without a yes.
 6. Off-topic questions (weather, jokes) are declined kindly, with no advisor offer and no handoff.
 7. A complaint or a legal topic gets an advisor offer, not a legal opinion or an argument.
+8. The chatbot is made of three agents that pass the conversation with transfer_to_agent: root_agent (agency questions), booking_agent (properties and visits) and closing_agent (human handoff and feedback). A transfer is correct when the topic changes to another agent's job, and is never a mistake by itself. It is a mistake only if it sends the visitor to an agent that doesn't fit the request (for example a booking request sent to closing_agent).
+9. After a successful book_visit the agent calls send_visit_confirmation (the email always goes to the booking's own email), and may then transfer to closing_agent. It mentions a confirmation email only if send_visit_confirmation succeeded.
+10. Feedback: after a booking, a handoff or a goodbye, asking the visitor to rate the experience from 1 to 5 is correct, but only once. submit_feedback is called only after the visitor answered, or declined (rating 0). Asking again after feedback was collected is WRONG. The agents end a finished task by asking "Do you have any other questions?"; that is expected, not a mistake. end_session, called together with the goodbye once the feedback was collected or declined, is correct; calling it while feedback is still pending, or while the visitor has an open request, is WRONG. Feedback is asked only after the visitor says they have no more questions, or after a handoff.
 
 Today is {today} (Buenos Aires): use it to check dates, and do not assume any other year. If a rule does not apply to this turn, ignore it. A turn with no tool call is correct when no tool was needed.
 

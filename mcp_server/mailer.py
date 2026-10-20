@@ -28,8 +28,16 @@ AGENCY_NAME = "Sur Norte Real Estate"
 def build_visit_email(
     to_email: str,
     first_name: str,
+    last_name: str,
+    phone: str,
     property_type: str,
     location: str,
+    price: float,
+    currency: str,
+    area_m2: float,
+    rooms: int,
+    has_garage: bool,
+    description: str,
     visit_datetime_local: str,
     sender: str,
 ) -> EmailMessage:
@@ -38,8 +46,16 @@ def build_visit_email(
   Args:
     to_email: The visitor's email.
     first_name: The visitor's first name.
+    last_name: The visitor's last name.
+    phone: The visitor's phone number.
     property_type: Type of the property (house, building, ph, land).
     location: Neighborhood of the property.
+    price: The property's price.
+    currency: The price's currency.
+    area_m2: The property's area in square meters.
+    rooms: Number of rooms.
+    has_garage: Whether the property has a garage.
+    description: The property's description; may be empty.
     visit_datetime_local: Visit in Buenos Aires time, "YYYY-MM-DD HH:MM".
     sender: Value of the From header.
 
@@ -49,12 +65,21 @@ def build_visit_email(
   date, time = visit_datetime_local.split(" ")
   values = {
       "first_name": first_name,
+      "full_name": f"{first_name} {last_name}".strip(),
+      "email": to_email,
+      "phone": phone,
       "property_type": property_type,
       "location": location,
+      "price": f"{price:,.0f} {currency}",
+      "area_m2": f"{area_m2:g}",
+      "rooms": rooms,
+      "garage": "yes" if has_garage else "no",
       "date": date,
       "time": time,
       "agency_name": AGENCY_NAME,
   }
+  # The description is optional: its line is left out when the property has none.
+  values["description_line"] = f"  Description: {description.strip()}\n" if description.strip() else ""
   message = EmailMessage()
   message["Subject"] = VISIT_CONFIRMATION_SUBJECT.format(**values)
   message["From"] = sender
@@ -67,8 +92,16 @@ def build_visit_email(
 def send_visit_email(
     to_email: str,
     first_name: str,
+    last_name: str,
+    phone: str,
     property_type: str,
     location: str,
+    price: float,
+    currency: str,
+    area_m2: float,
+    rooms: int,
+    has_garage: bool,
+    description: str,
     visit_datetime_local: str,
 ) -> bool:
   """Sends the visit confirmation email, without ever raising.
@@ -79,8 +112,16 @@ def send_visit_email(
   Args:
     to_email: The visitor's email.
     first_name: The visitor's first name.
+    last_name: The visitor's last name.
+    phone: The visitor's phone number.
     property_type: Type of the property (house, building, ph, land).
     location: Neighborhood of the property.
+    price: The property's price.
+    currency: The price's currency.
+    area_m2: The property's area in square meters.
+    rooms: Number of rooms.
+    has_garage: Whether the property has a garage.
+    description: The property's description; may be empty.
     visit_datetime_local: Visit in Buenos Aires time, "YYYY-MM-DD HH:MM".
 
   Returns:
@@ -97,7 +138,9 @@ def send_visit_email(
   user = os.environ.get("SMTP_USER")
   password = os.environ.get("SMTP_PASSWORD", "")
   try:
-    message = build_visit_email(to_email, first_name, property_type, location, visit_datetime_local, sender)
+    message = build_visit_email(
+        to_email, first_name, last_name, phone, property_type, location, price, currency,
+        area_m2, rooms, has_garage, description, visit_datetime_local, sender)
     with smtplib.SMTP(host, int(port), timeout=10) as smtp:
       # Use TLS and login only when the server offers them: Gmail or Resend do,
       # Mailpit doesn't, even if SMTP_USER is set in .env.

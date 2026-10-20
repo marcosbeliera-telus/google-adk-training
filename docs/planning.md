@@ -12,7 +12,7 @@ Log of the steps done so far. The full detail of each decision lives in the sess
 - The 3 tables of the data model were defined: `properties`, `leads`, `bookings`.
 - Rule set: code and names in English.
 - The README was rewritten with the architecture (Mermaid diagrams) and the ROADMAP with phases 0 to 10.
-- The agent folder was renamed to `realty_agent/`; `sub_agents/` was removed (kept as an optional future extra).
+- The agent folder was renamed to `realty_agent/` and `sub_agents/` was removed (kept as an optional future extra; Phase 12 brought it back).
 - GitHub: the issues from the previous domain were closed as "not planned" and new ones were created, one per phase.
 
 ## 3) Working mode change
@@ -29,14 +29,14 @@ Log of the steps done so far. The full detail of each decision lives in the sess
 - Chosen model: `gpt-4o-mini` (confirmed against the real Fuel iX account via `/v1/models`).
 
 ## 5) Phase 1: Hello agent
-- `root_agent` uses `FuelIXLlm` (`realty_agent/fuelix_llm.py`), our own connector that inherits from `BaseLlm` and calls Fuel iX's `/v1/chat/completions` directly with `httpx`.
+- `root_agent` uses `FuelIXLlm` (`root_agent/shared/fuelix_llm.py`), our own connector that inherits from `BaseLlm` and calls Fuel iX's `/v1/chat/completions` directly with `httpx`.
 - Connector scope at that point: plain text only, no tool calling or streaming. Phase 2 extends it to support tools.
 - The connector maps Fuel iX token usage to ADK's `usage_metadata`, and every method has a docstring (see `.claude/rules/code_format.md`).
 - Tested end-to-end: `adk web` starts, the agent replies in Spanish, and the log confirms the call reached Fuel iX (`modelVersion: gpt-4o-mini-2024-07-18`).
 
 ## 6) Phase 2: Local tool `get_agency_info`
 - `knowledge_base/agency_info.txt` written with fictional agency data (hours, contact, visit hours, services, FAQ).
-- `get_agency_info()` in `realty_agent/tools.py` returns the whole file.
+- `get_agency_info()` in `root_agent/tools.py` returns the whole file.
 - `FuelIXLlm` extended with tool calling: ADK tool declarations are sent as OpenAI `tools`, and `tool_calls` come back as ADK `function_call` parts.
 - The agent's instruction and replies moved to English.
 
@@ -51,7 +51,7 @@ Log of the steps done so far. The full detail of each decision lives in the sess
 - Tested with the MCP Inspector (`tools/list` and `tools/call`).
 
 ## 9) Phase 5: MCP connected to the agent
-- `MCPToolset` in `realty_agent/agent.py` launches `server.py` as a subprocess (`sys.executable` + absolute path).
+- `MCPToolset` in `root_agent/sub_agents/booking/agent.py` launches `server.py` as a subprocess (`sys.executable` + absolute path).
 - The agent mixes the local tool and the MCP tools transparently.
 
 ## 10) Scope decisions
@@ -100,13 +100,13 @@ Log of the steps done so far. The full detail of each decision lives in the sess
 - Handoff eval cases are part of Phase 8.
 
 ## 18) Phase 8 closed: evaluation as a demonstration
-- The evalset has 11 cases and lives in `realty_agent/realty.evalset.json` so the `adk web` Eval tab lists it. Metrics: Tool Trajectory, Faithfulness and our own Context Recall and Context Precision (`evals/eval_metrics.py`), all judged by `gpt-4o-mini` through `FuelIXLlm`.
+- The evalset has 11 cases and lives in `root_agent/realty.evalset.json` so the `adk web` Eval tab lists it. Metrics: Tool Trajectory, Faithfulness and our own Context Recall and Context Precision (`evals/eval_metrics.py`), all judged by `gpt-4o-mini` through `FuelIXLlm`.
 - `adk eval` stays a **demonstration**: ADK's own judge is Gemini, which isn't connected. The evaluation done properly became the Phase 13 dashboard. The phase was closed without a full clean run, because Fuel iX answered `429` and no retry will be added.
 - Found by the eval: `booking_details_unknown_email` failed because the agent asked again for an email the visitor had given. The `<booking>` section was fixed.
 
 ## 19) Phase 9 closed: guardrails and handoff criteria
 - `detect_injection_before_model` (`before_model_callback`) makes one classifier call per visitor message. An injection gets a fixed refusal and the chat continues; a complaint or a legal topic sets `state["handoff_signal"]`, which `build_instruction` turns into a `<handoff_signal>` block. If the classifier fails, the message goes through (fail open).
-- All prompt texts moved to `realty_agent/prompts.py`.
+- All prompt texts moved to one `prompts.py` (later split into a `prompt.py` per agent).
 
 ## 20) Phases 10 and 11 closed: handoff summary and visit email
 - `handoffs.summary` (nullable) and `handoff_to_human(email, question, summary)`: the model writes a short summary for the advisor. Three closed demo handoffs were added to `seed.py`.
@@ -117,8 +117,17 @@ Log of the steps done so far. The full detail of each decision lives in the sess
 - Metrics: hallucination and action correctness per turn, resolution per session (`handed_off` read from the tool results) and latency P50/P95/P99. Latency needed a new `after_model_callback` (`stamp_completion_after_model`), because ADK stamps an event when the model call starts.
 - The first results showed that many flagged turns were judge errors, so the judges were tuned several times (the agent's rules and the agency file as sources, earlier tool outputs, what counts as resolved). The judge is the same model as the agent, so some noise stays.
 - It also found agent defects: wrong weekdays (fixed: `<today>` now lists the next 14 days), "I don't have that information" for questions that have an answer, and UTC shown to the visitor (both pending).
-- The evalset as a dashboard source was dropped: the 50 seeded scenarios cover the same ground. `eval_metrics.py` moved from `realty_agent/` to `evals/`.
+- The evalset as a dashboard source was dropped: the 50 seeded scenarios cover the same ground. `eval_metrics.py` moved from `root_agent/` to `evals/`.
 - Left: check in the UI that each metric can drop.
 
+## 22) Phase 12: multi-agent split
+- The single agent became a tree: `root_agent` (the root, with `get_agency_info`) and two `sub_agents`, `booking_agent` and `closing_agent`, with `transfer_to_agent` (not `AgentTool`: a booking takes several turns with the visitor). A Profile agent for candidate info was considered and dropped as too small to justify an agent.
+- One folder per agent (`agent.py`, `prompt.py`, `tools.py`), and `shared/` for what all use. `prompts.py` was split; the dashboard judges get the three prompts through `full_prompt()`.
+- MCP now covers only the visit email (`send_visit_confirmation`); the database tools are local functions. Because the model now decides to send the email, a before-tool callback forces its arguments from `state["last_booking"]`.
+- ADK doesn't inherit callbacks, so all three agents register the same `AGENT_CALLBACKS`. The injection classifier runs once per visitor message (invocation id in the state), because after a transfer the new agent's request can end with a user-role "For context" text.
+- Feedback is new: `submit_feedback` and a `feedback` table (anonymous, rating NULL when declined), asked once per session by `closing_agent` (`feedback_done` in the state).
+- The `realty_agent/` folder was renamed to `root_agent/`, so `adk web` lists the app as `root_agent`; sessions saved before the rename belong to the old app name (a copy is in `data/realty_agent.session.backup.db`) and the old `realty_agent/` folder was deleted. The entries above write file paths with the current `root_agent/` names, even though at the time the folder was `realty_agent/` and the tools lived elsewhere (for example, the database tools were MCP tools).
+- Checked offline with a scripted model, a fake SMTP server and the real MCP subprocess; not yet checked with the real model or on the seeded conversations. `realty.evalset.json` (local only) still has the single-agent trajectories.
+
 ## Current status
-Phases 0 to 11 done and all 7 target queries work. Phase 13 is built and only its last check remains. Phase 12 (extras) is optional. Pending agent fixes (over-refusal, UTC shown to the visitor) are tracked for a pass over `prompts.py`, and postponed ideas in issue #24.
+Phases 0 to 11 done and all 7 target queries work. Phase 13 is built and only its last check remains. Phase 12 (extras) is optional: its multi-agent split is done and not yet measured; the rest is not started. Pending agent fixes (over-refusal, UTC shown to the visitor) are tracked for a pass over the `prompt.py` files, and postponed ideas in issue #24.

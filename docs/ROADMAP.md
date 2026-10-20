@@ -3,10 +3,12 @@
 Each phase has: **goal → concepts → steps → checkpoint ✅**. Claude implements each step and Marcos approves it before moving on.
 The tools and business rules are in the [README](../README.md); the architecture and data model are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Current phase: 13** (phases 0 to 11 are done; phase 12 is optional)
+**Current phase: 13** (phases 0 to 11 are done; in phase 12 the multi-agent split is done and the rest is optional)
+
+> Phases 4 to 7 and 11 describe the first version, where the database tools lived in the MCP server and `book_visit` sent the email. Phase 12 moved the database tools to local function tools and made the email a separate MCP tool (`send_visit_confirmation`); the steps below keep their original wording.
 
 ## Target queries
-The project is done when the agent can handle these 7 queries (same list as "How to use it" in the README):
+The project is done when the agent can handle these 7 queries (same list as "Get Started" in the README):
 
 | # | Query | Phase |
 |---|---|---|
@@ -35,8 +37,8 @@ The project is done when the agent can handle these 7 queries (same list as "How
 - **Concepts**: `Agent`, `instruction`, `root_agent`, how `adk web` discovers agents, `BaseLlm` (the class you inherit from to connect a non-Gemini model), Session/Runner.
 - **Steps**:
   - [x] Create `.env` at the root with `FUELIX_API_KEY`, `FUELIX_BASE_URL` and `FUELIX_MODEL`.
-  - [x] Define `root_agent` in `agent.py` using `FuelIXLlm` (`realty_agent/fuelix_llm.py`), a custom connector that inherits from `BaseLlm` and calls Fuel iX's `/v1/chat/completions` directly with `httpx` (scope: plain text, no tool calling or streaming).
-  - [x] Run `adk web` from the root, and also `adk run realty_agent`.
+  - [x] Define `root_agent` in `agent.py` using `FuelIXLlm` (`root_agent/shared/fuelix_llm.py`), a custom connector that inherits from `BaseLlm` and calls Fuel iX's `/v1/chat/completions` directly with `httpx` (scope: plain text, no tool calling or streaming).
+  - [x] Run `adk web` from the root, and also `adk run root_agent`.
 - ✅ The agent greets you at `http://localhost:8000`.
 - 🤔 Why is `adk web` run from the agent's *parent* folder?
 
@@ -102,13 +104,13 @@ The project is done when the agent can handle these 7 queries (same list as "How
 - 🤔 How would the agent know a `handoffs` row was ever answered?
 
 ## Phase 8: Evaluation
-> **Local only.** The `adk eval` files (`evals/`, `realty_agent/realty.evalset.json`) are git-ignored: they are not part of the project's evaluation, which is the Phase 13 dashboard. They stay on this machine as a record of this phase.
+> **Local only.** The `adk eval` files (`evals/`, `root_agent/realty.evalset.json`) are git-ignored: they are not part of the project's evaluation, which is the Phase 13 dashboard. They stay on this machine as a record of this phase.
 
 - **Goal**: show how ADK's evaluation works (`adk eval`) and measure the agent in a repeatable way. This phase is a **demonstration**: Gemini is not connected to ADK here, so the evaluation done properly, with our own judge, is the Streamlit dashboard of Phase 13.
 - **Concepts**: evalsets, `tool_trajectory_avg_score`, LLM-judged metrics (Faithfulness, Context Recall, Context Precision) and custom metrics, thresholds.
 - **Steps**:
   - [x] Build one case per target query, plus: looking up another visitor's booking with an unknown email (must be refused). The evalset has 11 cases.
-  - [x] Run `PYTHONPATH=. adk eval realty_agent realty_agent/realty.evalset.json --config_file_path evals/test_config.json`. Closed by decision after a partial run: see the note below.
+  - [x] Run `PYTHONPATH=. adk eval root_agent root_agent/realty.evalset.json --config_file_path evals/test_config.json`. Closed by decision after a partial run: see the note below.
 - ✅ The evaluation passes the thresholds. **Partially checked**: the 4 core cases (`agency_info`, `get_properties_by_location`, `booking_details_by_email`, `booking_details_unknown_email`) scored 1.0 on every metric in earlier runs; in the last run `booking_details_unknown_email` failed, which exposed a prompt gap that was then fixed (verified live 6 of 6, not with `adk eval`). The other 7 cases were never scored cleanly: the one run of all of them failed on Fuel iX `429`s, and no retry will be added. The phase was closed without a full clean run.
 
 ## Phase 9: Guardrails and human-handoff criteria
@@ -159,7 +161,7 @@ The project is done when the agent can handle these 7 queries (same list as "How
 - 🤔 Why should an email failure not undo the booking? What would a cancelled visit need?
 
 ## Phase 12: Extras (optional)
-- [ ] Multi-agent: a receptionist that delegates to a `property_search_agent` and a `booking_agent`.
+- [x] Multi-agent: the root `root_agent` delegates to a `booking_agent` (properties and visits) and a `closing_agent` (human handoff and feedback); one folder per agent under `root_agent/sub_agents/`. The database tools became local function tools and MCP is kept only for the visit confirmation email; `submit_feedback` and the `feedback` table are new. Pending: measure it on the seeded conversations, which have no feedback scenarios yet.
 - [ ] `adk api_server` with a minimal client.
 - [ ] Cancel or reschedule visits (`cancel_booking`).
 - [ ] Deploy with `adk deploy cloud_run`.
@@ -175,7 +177,7 @@ The project is done when the agent can handle these 7 queries (same list as "How
 - **Steps**:
   - [x] Install `streamlit` and update `requirements.txt`.
   - [x] `dashboard/storage/store.py`: create `data/evals.db` (`eval_runs`, `turn_results`, `session_results`).
-  - [x] `dashboard/storage/sources.py`: read `adk web` sessions from `realty_agent/.adk/session.db` as turns (user message, tool calls and results, reply, latency). ADK stamps events when a model call starts, so an `after_model_callback` (`stamp_completion_after_model`) now records `completed_at`; sessions saved before it have `latency_exact = False`.
+  - [x] `dashboard/storage/sources.py`: read `adk web` sessions from `root_agent/.adk/session.db` as turns (user message, tool calls and results, reply, latency). ADK stamps events when a model call starts, so an `after_model_callback` (`stamp_completion_after_model`) now records `completed_at`; sessions saved before it have `latency_exact = False`.
   - [x] `dashboard/evaluation/judges.py`: Hallucination and Action Correctness per turn, using `FuelIXLlm` (prompts in `dashboard/evaluation/judge_prompts.py`).
   - [x] `dashboard/evaluation/judges.py`: Resolution per session (`handed_off` is read from the tool results; the judge decides `resolved` / `unresolved`).
   - [x] `dashboard/seed/seed_scenarios.py` and `dashboard/seed/seed_sessions.py`: play 50 scripted visitor scenarios (8 groups) through the real agent to create 50 sessions in `data/seeded_sessions.db` (isolated from `realty.db` with `REALTY_DB_PATH`, and with no emails sent), so the metrics have enough data.

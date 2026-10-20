@@ -36,7 +36,7 @@ from dashboard.seed.seed_scenarios import SCENARIOS
 from dashboard.storage.sources import SEEDED_DB_PATH
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-APP_NAME = "realty_agent"
+APP_NAME = "root_agent"
 USER_ID = "seed-visitor"
 PAUSE_BETWEEN_MESSAGES_S = 1.0
 PAUSE_BETWEEN_SESSIONS_S = 2.0
@@ -53,9 +53,9 @@ SATURDAY_HOURS = range(10, 13)
 def _setup_environment() -> tempfile.TemporaryDirectory:
   """Isolates the run from the real data, before the agent is imported.
 
-  The agent builds its MCP subprocess settings when it is imported, so this
-  has to happen first: the tools get a copy of realty.db, and the SMTP
-  settings are dropped so no email goes out.
+  The booking agent builds its MCP subprocess settings (the SMTP_* variables)
+  when it is imported, so this has to happen first: the tools get a copy of
+  realty.db, and the SMTP settings are dropped so no email goes out.
 
   Returns:
     The temporary directory that holds the database copy; the caller keeps it
@@ -217,7 +217,7 @@ async def main(count: int, reset: bool) -> int:
   for noisy_logger in ("google_adk", "opentelemetry"):
     logging.getLogger(noisy_logger).setLevel(logging.CRITICAL)
   # Imported here, not at the top: it reads the environment that _setup_environment() just set.
-  from realty_agent.agent import root_agent
+  from root_agent.agent import root_agent
 
   session_service = SqliteSessionService(db_path=str(SEEDED_DB_PATH))
   runner = Runner(agent=root_agent, app_name=APP_NAME, session_service=session_service)

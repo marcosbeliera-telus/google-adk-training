@@ -1,4 +1,4 @@
--- Data model for the Realty Agent. See the ER diagram in README.md.
+-- Data model for the Realty Agent. See the ER diagram in docs/ARCHITECTURE.md (section 5).
 -- SQLite has no native ENUM/BOOLEAN types, so those are simulated with
 -- CHECK constraints and INTEGER 0/1 respectively.
 -- IDs are UUIDs stored as TEXT (generated in Python with uuid.uuid4()),
@@ -45,6 +45,15 @@ CREATE TABLE handoffs (
   status     TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
   created_at TIMESTAMP NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),   -- UTC, ISO 8601: "YYYY-MM-DDTHH:MM:SSZ".
   last_updated_at TIMESTAMP NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+-- Anonymous end-of-conversation feedback. A NULL rating means the visitor
+-- chose not to rate, so the response rate can be measured.
+CREATE TABLE feedback (
+  id         TEXT PRIMARY KEY,
+  rating     INTEGER CHECK (rating BETWEEN 1 AND 5),
+  comment    TEXT,
+  created_at TIMESTAMP NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))   -- UTC, ISO 8601: "YYYY-MM-DDTHH:MM:SSZ".
 );
 
 CREATE INDEX idx_bookings_email ON bookings(email);

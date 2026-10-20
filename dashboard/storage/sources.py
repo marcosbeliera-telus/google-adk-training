@@ -1,7 +1,7 @@
 """Reads the conversations saved by `adk web` and splits them into turns (Phase 13).
 
 ADK's SqliteSessionService stores every event of a session in
-realty_agent/.adk/session.db. A turn is everything that happens for one visitor
+root_agent/.adk/session.db. A turn is everything that happens for one visitor
 message: they all share the same invocation_id. The database is opened
 read-only, so reading it never interferes with a running `adk web`.
 """
@@ -13,9 +13,9 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-SESSION_DB_PATH = ROOT / "realty_agent" / ".adk" / "session.db"
+SESSION_DB_PATH = ROOT / "root_agent" / ".adk" / "session.db"
 SEEDED_DB_PATH = ROOT / "data" / "seeded_sessions.db"
-APP_NAME = "realty_agent"
+APP_NAME = "root_agent"
 
 # Where each kind of session lives. The evalset source is added in its own step.
 SOURCE_DB_PATHS = {"sessions": SESSION_DB_PATH, "seeded": SEEDED_DB_PATH}

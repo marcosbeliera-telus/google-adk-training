@@ -7,7 +7,7 @@ __pycache__/
 
 # adk eval: kept locally, not part of the project's evaluation (the Streamlit dashboard is)
 evals/
-realty_agent/*.evalset.json
+root_agent/*.evalset.json
 
 # Claude Code
 CLAUDE.md

@@ -22,9 +22,9 @@ sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 
 from dashboard.evaluation.judge_prompts import ACTION_PROMPT, HALLUCINATION_PROMPT, RESOLUTION_PROMPT  # noqa: E402
-from realty_agent.fuelix_llm import call_llm_model  # noqa: E402
-from realty_agent.prompts import SYSTEM_PROMPT  # noqa: E402
-from realty_agent.tools import AGENCY_INFO_PATH  # noqa: E402
+from root_agent.prompt import full_prompt  # noqa: E402
+from root_agent.shared.fuelix_llm import call_llm_model  # noqa: E402
+from root_agent.tools import AGENCY_INFO_PATH  # noqa: E402
 from dashboard.storage.sources import Turn  # noqa: E402
 
 JUDGE_MODEL = "gpt-4o-mini"
@@ -158,7 +158,7 @@ async def judge_hallucination(turn: Turn, history: list[Turn]) -> tuple[float | 
       tool_outputs=json.dumps(tool_outputs, ensure_ascii=False, indent=1) if tool_outputs else "(no tools were called)",
       agency_info=AGENCY_INFO_PATH.read_text(encoding="utf-8"),
       visitor_said="\n".join(past.user_message for past in [*history, turn]),
-      agent_rules=SYSTEM_PROMPT,
+      agent_rules=full_prompt(),
       reply=turn.final_response,
       today=_today(turn),
   )
